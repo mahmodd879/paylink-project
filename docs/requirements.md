@@ -264,3 +264,26 @@ During the requirements analysis, several details were identified as unclear or 
 The proposed decisions will be reviewed by the project team before implementation.
 
 Any unresolved business rule will be documented and, when necessary, clarified with the instructor to ensure consistency across requirements, diagrams, and implementation.
+
+
+
+## 5. Requirements Prioritization
+
+The functional requirements are prioritized according to their importance to the system's core functionality and business objectives.
+
+The following table summarizes the priorities assigned to all 28 functional requirements in the project brief.
+
+| Priority | Functional Requirements | Count |
+|---|---|---:|
+| Must | FR-1, FR-3, FR-4, FR-5, FR-6, FR-7, FR-8, FR-9, FR-10, FR-11, FR-12, FR-13, FR-14, FR-15, FR-16, FR-18, FR-20, FR-22, FR-25 | 19 |
+| Should | FR-2, FR-17, FR-19, FR-21, FR-23, FR-24, FR-26 | 7 |
+| Could | FR-27, FR-28 | 2 |
+| **Total** | **FR-1 to FR-28** | **28** |
+
+### 5.1 Priority Definitions
+
+- **Must:** Essential requirements that must be implemented for the system to satisfy its core objectives.
+- **Should:** Important requirements that improve system functionality but are not essential for its basic operation.
+- **Could:** Optional features that may be implemented if time and resources permit.
+
+All functional requirements retain the priorities specified in the original project brief.
