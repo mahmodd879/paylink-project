@@ -238,3 +238,29 @@ As a finance team member, I want every wallet balance movement to be recorded in
 - **Given** a new financial transaction occurs.
 - **When** the system records its effect on the wallet.
 - **Then** the system creates a new ledger entry without modifying or deleting previous entries.
+
+
+
+
+
+
+## 4. Questions, Ambiguities, and Decisions
+
+During the requirements analysis, several details were identified as unclear or insufficiently specified in the project brief. The following questions and proposed decisions are documented to establish a consistent understanding of the system.
+
+| ID | Area | Question / Ambiguity | Proposed Decision | Status |
+|---|---|---|---|---|
+| Q-01 | Customer Registration | What information is required to register a customer? | Define a minimum set of required customer information, including basic contact details. The exact fields will be agreed upon before implementation. | Pending |
+| Q-02 | Verification | Who approves a customer's verification upgrade? | Use an authorized verification approval process. The approval mechanism and responsible role must be confirmed by the team. | Pending |
+| Q-03 | Daily Limits | Does the daily payment limit include service fees? | Count the total amount deducted from the wallet, including service fees, toward the daily limit. This proposal requires team confirmation. | Pending |
+| Q-04 | Wallet Top-up | Are there minimum, maximum, or daily limits for wallet top-ups? | Treat top-up limits separately from bill payment limits until the team confirms the applicable rules. | Pending |
+| Q-05 | Agent Cash | How does the system confirm that an agent has received the customer's cash? | Credit the customer's wallet only after the agent cash transaction has been explicitly confirmed. | Proposed |
+| Q-06 | Refund | How can completed payments be refunded if Completed is a final payment state? | Consider managing completed-payment refunds through a separate refund record and approval process without changing the original payment state. Confirm this approach with the instructor. | Pending |
+| Q-07 | Unknown Payments | What happens if a payment remains Unknown after all three retries? | Keep the funds held and wait for reconciliation. Do not issue an automatic refund while the payment outcome remains uncertain. | Defined by brief |
+| Q-08 | Bill Inquiry | How long does a bill inquiry remain valid before payment? | Define an inquiry expiration period and require the system to validate the inquiry before processing payment. The exact validity period must be agreed upon. | Pending |
+
+### 4.1 Decision Management
+
+The proposed decisions will be reviewed by the project team before implementation.
+
+Any unresolved business rule will be documented and, when necessary, clarified with the instructor to ensure consistency across requirements, diagrams, and implementation.
