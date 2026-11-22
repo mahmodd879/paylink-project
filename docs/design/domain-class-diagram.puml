@@ -1,4 +1,3 @@
-
 @startuml
 
 title PayLink - Domain Class Diagram
@@ -71,6 +70,12 @@ enum CommissionStatus {
 enum BillerStatus {
     ACTIVE
     DISABLED
+}
+
+enum RefundRequestStatus {
+    PENDING
+    APPROVED
+    REJECTED
 }
 
 ' =========================
@@ -159,6 +164,20 @@ package "Payments" {
         +status: CommissionStatus
         +creditedAt: DateTime
     }
+
+    class RefundRequest {
+        +refundRequestId: UUID
+        +amount: Decimal
+        +status: RefundRequestStatus
+        +requestedAt: DateTime
+        +reviewedAt: DateTime
+        +reviewNote: String
+    }
+
+    class SupportEmployee {
+        +employeeId: UUID
+        +fullName: String
+    }
 }
 
 ' =========================
@@ -226,6 +245,18 @@ Agent "1" -- "0..*" Commission : receives
 Commission "1" --> "0..1" LedgerEntry : credits via
 
 ' =========================
+' Refund Relationships
+' =========================
+
+Customer "1" -- "0..*" RefundRequest : submits
+
+Payment "1" -- "0..*" RefundRequest : refund request for
+
+SupportEmployee "0..1" -- "0..*" RefundRequest : reviews
+
+RefundRequest "1" --> "0..1" LedgerEntry : records successful refund
+
+' =========================
 ' Biller Relationships
 ' =========================
 
@@ -244,21 +275,35 @@ BillerService "1" <-- "0..*" Payment : receives
 ' =========================
 
 note right of Wallet
-  Available and held balances
-  are derived from ledger entries.
-  They are not directly overwritten.
+    Available and held balances
+    are derived from ledger entries.
+
+    They are not directly overwritten.
 end note
 
 note bottom of LedgerEntry
-  Exact decimal amounts are required.
+    Exact decimal amounts are required.
 
-  A hold moves money from AVAILABLE
-  to HELD using ledger entries.
+    A hold moves money from AVAILABLE
+    to HELD using ledger entries.
 end note
 
 note bottom of Payment
-  The idempotency key prevents
-  duplicate payment processing.
+    The idempotency key prevents
+    duplicate payment processing.
+
+    A refund request does not change
+    the original payment state.
+
+    Completed remains a final state.
+end note
+
+note right of RefundRequest
+    Refund requests are reviewed
+    separately from the original payment.
+
+    A successfully processed refund
+    creates a corresponding ledger entry.
 end note
 
 @enduml
