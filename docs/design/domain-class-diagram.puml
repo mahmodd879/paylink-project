@@ -1,0 +1,309 @@
+@startuml
+
+title PayLink - Domain Class Diagram
+
+left to right direction
+skinparam classAttributeIconSize 0
+skinparam linetype ortho
+
+' =========================
+' Shared Enums
+' =========================
+
+enum VerificationLevel {
+    BASIC
+    VERIFIED
+}
+
+enum AccountStatus {
+    ACTIVE
+    BLOCKED
+}
+
+enum PaymentState {
+    INITIATED
+    FUNDS_HELD
+    SENT_TO_BILLER
+    UNKNOWN
+    COMPLETED
+    FAILED
+    REJECTED
+    REFUNDED
+}
+
+enum TopUpMethod {
+    SIMULATED_CARD
+    AGENT_CASH
+}
+
+enum TopUpStatus {
+    PENDING
+    SUCCESSFUL
+    FAILED
+}
+
+enum BalanceBucket {
+    AVAILABLE
+    HELD
+}
+
+enum LedgerEntryType {
+    TOP_UP
+    HOLD
+    PAYMENT
+    HOLD_RELEASE
+    REFUND
+    COMMISSION
+}
+
+enum HoldStatus {
+    ACTIVE
+    CAPTURED
+    RELEASED
+}
+
+enum CommissionStatus {
+    PENDING
+    CREDITED
+}
+
+enum BillerStatus {
+    ACTIVE
+    DISABLED
+}
+
+enum RefundRequestStatus {
+    PENDING
+    APPROVED
+    REJECTED
+}
+
+' =========================
+' Accounts and Wallet
+' =========================
+
+package "Accounts & Wallet" {
+
+    abstract class AccountHolder {
+        +id: UUID
+        +fullName: String
+        +phone: String
+        +status: AccountStatus
+    }
+
+    class Customer {
+        +email: String
+        +verificationLevel: VerificationLevel
+    }
+
+    class Agent {
+        +agentCode: String
+    }
+
+    class Wallet {
+        +walletId: UUID
+        +currency: String
+        +getAvailableBalance(): Decimal
+        +getHeldBalance(): Decimal
+    }
+
+    class LedgerEntry {
+        +entryId: UUID
+        +amount: Decimal
+        +balanceBucket: BalanceBucket
+        +type: LedgerEntryType
+        +reference: String
+        +createdAt: DateTime
+    }
+
+    class TopUp {
+        +topUpId: UUID
+        +amount: Decimal
+        +method: TopUpMethod
+        +status: TopUpStatus
+        +createdAt: DateTime
+    }
+}
+
+' =========================
+' Payments
+' =========================
+
+package "Payments" {
+
+    class Payment {
+        +paymentId: UUID
+        +reference: String
+        +idempotencyKey: String
+        +billAmount: Decimal
+        +serviceFee: Decimal
+        +totalAmount: Decimal
+        +state: PaymentState
+        +createdAt: DateTime
+    }
+
+    class Hold {
+        +holdId: UUID
+        +amount: Decimal
+        +status: HoldStatus
+        +createdAt: DateTime
+        +releasedAt: DateTime
+    }
+
+    class BillInquiry {
+        +inquiryId: UUID
+        +customerInput: String
+        +billAmount: Decimal
+        +createdAt: DateTime
+        +expiresAt: DateTime
+    }
+
+    class Commission {
+        +commissionId: UUID
+        +amount: Decimal
+        +status: CommissionStatus
+        +creditedAt: DateTime
+    }
+
+    class RefundRequest {
+        +refundRequestId: UUID
+        +amount: Decimal
+        +status: RefundRequestStatus
+        +requestedAt: DateTime
+        +reviewedAt: DateTime
+        +reviewNote: String
+    }
+
+    class SupportEmployee {
+        +employeeId: UUID
+        +fullName: String
+    }
+}
+
+' =========================
+' Billers
+' =========================
+
+package "Billers" {
+
+    class Biller {
+        +billerId: UUID
+        +name: String
+        +protocol: String
+        +status: BillerStatus
+    }
+
+    class BillerService {
+        +serviceId: UUID
+        +name: String
+        +requiredInputFields: List<String>
+        +minimumAmount: Decimal
+        +maximumAmount: Decimal
+        +isActive: Boolean
+    }
+}
+
+' =========================
+' Inheritance
+' =========================
+
+AccountHolder <|-- Customer
+AccountHolder <|-- Agent
+
+' =========================
+' Account Relationships
+' =========================
+
+AccountHolder "1" -- "1" Wallet : owns
+
+Wallet "1" *-- "0..*" LedgerEntry : records
+
+Customer "1" -- "0..*" TopUp : requests
+Agent "0..1" -- "0..*" TopUp : accepts
+
+TopUp "0..*" --> "1" Wallet : credits
+TopUp "1" --> "0..*" LedgerEntry : generates
+
+' =========================
+' Payment Relationships
+' =========================
+
+Customer "1" -- "0..*" Payment : initiates
+
+Wallet "1" <-- "0..*" Payment : pays from
+
+Payment "1" --> "0..1" Hold : creates
+Wallet "1" -- "0..*" Hold : reserves funds in
+
+Payment "1" --> "0..*" LedgerEntry : generates
+
+Agent "0..1" -- "0..*" Payment : assists with
+
+Payment "1" --> "0..1" Commission : generates
+Agent "1" -- "0..*" Commission : receives
+
+Commission "1" --> "0..1" LedgerEntry : credits via
+
+' =========================
+' Refund Relationships
+' =========================
+
+Customer "1" -- "0..*" RefundRequest : submits
+
+Payment "1" -- "0..*" RefundRequest : refund request for
+
+SupportEmployee "0..1" -- "0..*" RefundRequest : reviews
+
+RefundRequest "1" --> "0..1" LedgerEntry : records successful refund
+
+' =========================
+' Biller Relationships
+' =========================
+
+Biller "1" *-- "1..*" BillerService : provides
+
+Customer "1" -- "0..*" BillInquiry : requests
+
+BillerService "1" -- "0..*" BillInquiry : handles
+
+BillInquiry "0..1" -- "0..1" Payment : may result in
+
+BillerService "1" <-- "0..*" Payment : receives
+
+' =========================
+' Important Business Rules
+' =========================
+
+note right of Wallet
+    Available and held balances
+    are derived from ledger entries.
+
+    They are not directly overwritten.
+end note
+
+note bottom of LedgerEntry
+    Exact decimal amounts are required.
+
+    A hold moves money from AVAILABLE
+    to HELD using ledger entries.
+end note
+
+note bottom of Payment
+    The idempotency key prevents
+    duplicate payment processing.
+
+    A refund request does not change
+    the original payment state.
+
+    Completed remains a final state.
+end note
+
+note right of RefundRequest
+    Refund requests are reviewed
+    separately from the original payment.
+
+    A successfully processed refund
+    creates a corresponding ledger entry.
+end note
+
+@enduml
