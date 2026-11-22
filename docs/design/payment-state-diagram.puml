@@ -1,4 +1,3 @@
-
 @startuml
 
 title PayLink - Payment State Diagram
@@ -10,7 +9,6 @@ skinparam state {
     ArrowColor DimGray
 }
 
-' Initial state
 [*] --> Initiated : Payment request received
 
 ' Initial validation
@@ -18,12 +16,17 @@ Initiated --> FundsHeld : Fraud checks pass\nand sufficient funds
 Initiated --> Rejected : Fraud check fails\nor insufficient funds
 
 ' Biller communication
-FundsHeld --> SentToBiller : Payment request sent to biller
+FundsHeld --> SentToBiller : Payment request sent
 
 ' Biller response
 SentToBiller --> Completed : Biller confirms payment
 SentToBiller --> Failed : Biller refuses payment
-SentToBiller --> Unknown : No response within timeout\n(10 seconds for live billers)
+SentToBiller --> Unknown : No response within 10 seconds
+
+' Retry attempts within Unknown
+Unknown --> Unknown : After 1 minute\nRetry 1 / retryInquiry()
+Unknown --> Unknown : After 5 minutes\nRetry 2 / retryInquiry()
+Unknown --> Unknown : After 15 minutes\nRetry 3 / retryInquiry()
 
 ' Unknown payment resolution
 Unknown --> Completed : Later confirmation\n(callback, retry or settlement file)
@@ -38,23 +41,20 @@ Completed --> [*]
 Rejected --> [*]
 Refunded --> [*]
 
-' Important business rules
+' Business rules
 note right of Unknown
     Money remains held.
+
     Never refund automatically
     while payment outcome is unknown.
 
-    Retry inquiry up to 3 times:
-    After 1, 5 and 15 minutes.
-
-    If still unresolved, wait
-    for reconciliation.
+    After three unsuccessful retries,
+    wait for reconciliation.
 end note
 
 note right of Failed
     The held amount must be
-    released to the customer's wallet
-    before reaching Refunded.
+    released before reaching Refunded.
 end note
 
 note bottom of Rejected
