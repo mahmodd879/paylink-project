@@ -147,3 +147,92 @@ The improved instructions also required the payment to remain Unknown if no conc
 ChatGPT generated an updated PlantUML diagram showing the three retry attempts explicitly as self-transitions within Unknown and preserving the original payment lifecycle and final states.
 
 **Verdict:** Fixed — the revised PlantUML source includes the retry transitions and clarifies that unresolved payments remain Unknown until reconciliation provides a conclusive outcome. Final rendered diagram requires visual verification.
+
+---
+
+## 4. User Stories for FR-13 to FR-21 (Member 3)
+
+**Date:** 2026-11-23 
+**Author:** Member 3 - Mariem
+**Stage:** Requirements Engineering 
+**Tool and Model:** ChatGPT (GPT-6)
+
+**Task:**
+
+Document the assigned functional requirements (FR-13 to FR-21) as user stories in the project requirements document.
+
+**Initial Prompt Summary:**
+
+Asked ChatGPT to analyze the assigned functional requirements and convert them into clear, consistent user stories while preserving the business rules, constraints, and expected system behavior defined in the project brief.
+
+**Summary of AI Answer:**
+
+ChatGPT helped formulate User Stories US-13 to US-21, covering:
+
+- Payment timeout and retry handling.
+- Asynchronous callbacks and duplicate callback handling.
+- Integration with multiple billers using different communication formats.
+- Service fees and promotional periods.
+- Agent-assisted payments and commission.
+- Single-payment and daily transaction limits.
+- Account velocity restrictions.
+- Payment history lookup by support employees.
+- Customer account blocking and unblocking.
+
+**Issue Identified During Review:**
+
+The generated user stories required careful comparison with the original project brief to ensure that no business rules were invented or omitted. Particular attention was given to the distinction between an asynchronous payment being accepted and being completed, and to the requirement that payments with an Unknown status must not be automatically refunded.
+
+**Improvement and Human Review:**
+
+Reviewed the generated user stories against the assigned functional requirements and the business rules in the project brief. Adjusted the wording to preserve the specified limits, fee calculations, retry intervals, and payment lifecycle behavior.
+
+**Verdict:** Reviewed and incorporated — User Stories US-13 to US-21 were added to `requirements.md` after checking their consistency with the project requirements.
+
+---
+
+## 5. Payment Sequence Diagrams and PlantUML Automation (Member 3)
+
+**Date:** 2026-11-23 
+**Author:** Member 3 - Mariem 
+**Stage:** Sequence Diagram Design and DevOps Automation 
+**Tool and Model:** ChatGPT (GPT-6)
+
+**Task:**
+
+Design two PlantUML Sequence Diagrams representing the payment integration flows for the supported billers and configure GitHub Actions to automatically generate PNG and SVG images from PlantUML source files.
+
+**Initial Prompt Summary:**
+
+Asked ChatGPT to analyze the payment requirements, biller integration protocols, payment lifecycle, timeout handling, retry rules, and asynchronous callback behavior, then recommend an appropriate sequence diagram structure.
+
+**Summary of Initial AI Answer:**
+
+ChatGPT recommended separating the payment flows into two diagrams:
+
+1. `PayBillSyncSequence.puml`: Covers synchronous bill payments through ElectroCo (REST/JSON) and AquaCo (SOAP-style XML over HTTP).
+2. `MobileTopUpAsyncSequence.puml`: Covers asynchronous mobile top-ups through TopUpNet (REST/JSON with asynchronous callbacks).
+
+NetCo was excluded because it uses a daily CSV batch process rather than a live payment integration.
+
+**Issues Identified During Review:**
+
+The diagrams required additional clarification to ensure that:
+
+- A timeout changes the payment status to Unknown without automatically releasing the held funds.
+- Unknown payments are re-queried according to the specified retry intervals rather than resubmitting the original payment.
+- An Accepted response from TopUpNet does not mean that the payment is Completed.
+- Duplicate asynchronous callbacks are ignored and logged.
+- Notification delivery retries are represented for both successful and failed payment outcomes.
+
+**Improvement and Human Review:**
+
+Reviewed and refined the PlantUML source files to represent the synchronous and asynchronous flows separately, preserve the payment lifecycle, and clarify the timeout, retry, hold, callback, and notification behavior.
+
+Also configured a GitHub Actions workflow (`plantuml.yml`) to generate PNG and SVG versions of the diagrams whenever PlantUML source files are pushed.
+
+**Testing and Validation:**
+
+Pushed the workflow and diagram source files to the feature branch. The GitHub Actions workflow completed successfully, and the generated PNG and SVG files were uploaded to the branch.
+
+**Verdict:** Implemented and tested — Both sequence diagram source files and the PlantUML automation workflow were added to the feature branch. The workflow execution and image generation were verified successfully. Final integration into the main branch is subject to Pull Request review and approval.
