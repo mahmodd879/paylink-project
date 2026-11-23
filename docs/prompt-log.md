@@ -147,3 +147,87 @@ The improved instructions also required the payment to remain Unknown if no conc
 ChatGPT generated an updated PlantUML diagram showing the three retry attempts explicitly as self-transitions within Unknown and preserving the original payment lifecycle and final states.
 
 **Verdict:** Fixed — the revised PlantUML source includes the retry transitions and clarifies that unresolved payments remain Unknown until reconciliation provides a conclusive outcome. Final rendered diagram requires visual verification.
+
+
+---
+
+## 4. Requirements and NFRs, FR-6 to FR-12 (Member 2)
+
+**Date:** 2026-11-23
+**Author:** Member 2 - Nada
+**Stage:** Requirements
+**Tool and Model:** Claude Sonnet 5.5
+
+**Task:**
+
+Write user stories for FR-6 to FR-12 and six measurable non-functional requirements (NFRs) for the PayLink project.
+
+**Initial Prompt Summary:**
+
+Gave Claude the team's Phase 1 guide, which summarizes the project but does not include the full project brief, and asked for the user stories for FR-6 to FR-12 and six measurable NFRs, each with a way to prove it.
+
+**Summary of Initial AI Answer:**
+
+Claude suggested a table of six NFRs with example numbers, including 80% test coverage and a p95 bill inquiry time under 2 seconds. It stated that the numbers were examples and should be adjusted against the brief.
+
+**Issue Identified During Review:**
+
+The example numbers did not match the project brief, because the AI did not have the full brief when it produced them.
+
+The brief requires at least 70% line coverage on domain logic and 100 payments per second sustained for 1 minute.
+
+**Improved Prompt Summary:**
+
+Uploaded the full project brief and asked Claude to:
+
+1. Use only numbers that appear in the brief.
+2. Follow the style and priorities of Person 1's `requirements.md`.
+3. Mark every assumption it makes.
+
+**Summary of Improved AI Answer:**
+
+Claude rewrote the NFRs using the quality table in the brief and wrote seven user stories (US-06 to US-12) with Must priority, matching the priority table in `requirements.md`. It marked its own assumptions as team assumptions: 5-minute inquiry validity, 24-hour idempotency key retention, and a 1% error limit for the performance test.
+
+**Verdict:** Fixed — every NFR number was checked against section 3.3 of the brief and every priority against Person 1's table. The marked assumptions still require team confirmation.
+
+---
+
+## 5. ER Diagram (Member 2)
+
+**Date:** 2026-11-23
+**Author:** Member 2 - Nada
+**Stage:** Database Design
+**Tool and Model:** Claude Sonnet 5.5
+
+**Task:**
+
+Create the database ER diagram for PayLink using PlantUML.
+
+**Initial Prompt Summary:**
+
+Asked Claude to generate an ER diagram for the PayLink wallet backend with these constraints: no balance column (balances are sums of ledger entries), exact decimal types for money, at least 10 tables, and fees and limits stored in configuration tables.
+
+**Summary of Initial AI Answer:**
+
+Claude generated a diagram of about 24 tables, with idempotency in a separate table, a `refund` table, and the agent commission as a column in `payment`.
+
+**Issue Identified During Review:**
+
+Comparing the diagram with Person 1's Domain Class Diagram showed inconsistencies:
+
+- No TopUp table and no Commission table.
+- `refund` instead of RefundRequest.
+- No AccountHolder parent for Customer and Agent.
+- Some attribute names were different.
+
+The review also found items missing from the Domain Class Diagram itself, which were reported to Person 1: fee fields on BillInquiry, a FEE_INCOME ledger type, a `blockedUntil` field, the `Hold.releasedAt` name, and classes for notifications, the audit log, and fees.
+
+**Improved Prompt Summary:**
+
+Gave Claude Person 1's Domain Class Diagram and Payment State Diagram and asked it to align the ER diagram with their names, enumerations, and relationships.
+
+**Summary of Improved AI Answer:**
+
+Claude added the `account_holder`, `topup`, and `commission` tables, renamed `refund` to `refund_request`, moved the idempotency key into the `payment` table, and aligned names with the domain class. The final diagram has 25 tables.
+
+**Verdict:** Fixed — I compared the table names and payment states with Person 1's diagrams and checked the rendered image. The ER diagram is now consistent with the Domain Class Diagram and the Payment State Diagram.
