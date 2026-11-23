@@ -1,0 +1,162 @@
+
+@startuml
+title PayLink - Mobile Top-Up (Asynchronous Biller)
+autonumber
+
+actor Customer
+control PaymentService
+participant BillerService
+participant TopUpNet
+entity Payment
+entity Wallet
+entity Hold
+entity LedgerEntry
+participant NotificationProvider
+
+note right of NotificationProvider
+  Retry notification delivery up to 3 times.
+  If all attempts fail, mark it as UNDELIVERED.
+end note
+
+== 1. Submit and Validate Top-Up ==
+
+Customer -> PaymentService: submitTopUp(mobileNumber, amount,\nidempotencyKey)
+
+activate PaymentService
+
+PaymentService -> PaymentService: checkIdempotencyKey()
+PaymentService -> PaymentService: validateAccountAndLimits()
+PaymentService -> PaymentService: performFraudChecks()
+
+break Validation fails or duplicate request
+    PaymentService --> Customer: rejectTopUp(reason)
+end
+
+== 2. Calculate Fee and Reserve Funds ==
+
+PaymentService -> PaymentService: calculateMobileTopUpFee()\n(1.5%, minimum 1 EGP)
+PaymentService -> PaymentService: calculateTotalAmount()
+
+PaymentService -> Wallet: checkAvailableBalance(totalAmount)
+activate Wallet
+Wallet --> PaymentService: availableBalance
+deactivate Wallet
+
+break Insufficient available balance
+    PaymentService --> Customer: rejectTopUp("Insufficient funds")
+end
+
+PaymentService -> Payment: createPayment(reference,\namount, fee, totalAmount, idempotencyKey)
+activate Payment
+
+PaymentService -> Wallet: holdFunds(totalAmount)
+activate Wallet
+
+Wallet -> Hold: createHold(totalAmount)
+activate Hold
+Hold --> Wallet: holdCreated
+deactivate Hold
+
+Wallet -> LedgerEntry: recordHold(totalAmount)
+activate LedgerEntry
+LedgerEntry --> Wallet: holdEntryRecorded
+deactivate LedgerEntry
+
+Wallet --> PaymentService: fundsHeld
+deactivate Wallet
+
+PaymentService -> Payment: updateState(FUNDS_HELD)
+PaymentService -> Payment: updateState(SENT_TO_BILLER)
+
+== 3. Submit Top-Up Request ==
+
+PaymentService -> BillerService: sendTopUp(reference, mobileNumber, amount)
+activate BillerService
+
+BillerService -> TopUpNet: submitTopUp(reference, mobileNumber, amount)\n[REST/JSON]
+activate TopUpNet
+
+TopUpNet --> BillerService: acceptedResponse("Accepted")
+deactivate TopUpNet
+
+BillerService --> PaymentService: returnAccepted(reference)
+deactivate BillerService
+
+note over PaymentService, Payment
+  Accepted does NOT mean Completed.
+  Payment remains SENT_TO_BILLER
+  while waiting for the final callback.
+end note
+
+PaymentService --> Customer: topUpAccepted(reference)
+deactivate PaymentService
+
+== 4. Receive Asynchronous Callback ==
+
+... TopUpNet processes the top-up ...
+
+TopUpNet -> BillerService: paymentCallback(reference, result)
+activate BillerService
+
+BillerService -> PaymentService: forwardCallback(reference, result)
+deactivate BillerService
+
+activate PaymentService
+
+PaymentService -> PaymentService: claimCallbackForProcessing(reference)
+
+alt Duplicate callback or callback already being processed
+    PaymentService -> PaymentService: logAndIgnoreDuplicateCallback()
+    PaymentService --> BillerService: callbackIgnored
+
+else New callback successfully claimed
+    PaymentService -> PaymentService: validateCallback(reference, result)
+
+    alt Callback confirms success
+        PaymentService -> Payment: updateState(COMPLETED)
+
+        PaymentService -> Wallet: captureHeldFunds(totalAmount)
+        activate Wallet
+        Wallet -> Hold: updateStatus(CAPTURED)
+        Wallet -> LedgerEntry: recordPaymentCapture(totalAmount)
+        Wallet --> PaymentService: fundsCaptured
+        deactivate Wallet
+
+        PaymentService -> NotificationProvider: sendSuccessNotification(reference)
+        activate NotificationProvider
+        note right of NotificationProvider
+          Retry notification delivery up to 3 times.
+          If all attempts fail, mark it as UNDELIVERED.
+        end note
+        NotificationProvider --> PaymentService: notificationResult
+        deactivate NotificationProvider
+
+        PaymentService --> Customer: topUpCompleted(reference)
+
+    else Callback confirms failure
+        PaymentService -> Payment: updateState(FAILED)
+
+        PaymentService -> Wallet: releaseHeldFunds(totalAmount)
+        activate Wallet
+        Wallet -> Hold: updateStatus(RELEASED)
+        Wallet -> LedgerEntry: recordHoldRelease(totalAmount)
+        Wallet --> PaymentService: fundsReleased
+        deactivate Wallet
+
+        PaymentService -> Payment: updateState(REFUNDED)
+
+        PaymentService -> NotificationProvider: sendFailureNotification(reference, reason)
+        activate NotificationProvider
+        NotificationProvider --> PaymentService: notificationResult
+        deactivate NotificationProvider
+
+        PaymentService --> Customer: topUpFailed(reason)
+    end
+
+    PaymentService -> PaymentService: markCallbackAsProcessed(reference)
+    PaymentService --> BillerService: callbackProcessed
+end
+
+deactivate PaymentService
+
+@enduml

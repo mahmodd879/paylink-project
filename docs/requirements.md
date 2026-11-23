@@ -110,7 +110,7 @@ The following considerations guide the system design:
 
 ## 3. Functional Requirements — User Stories
 
-This section translates the assigned functional requirements (FR-1 to FR-5) into user stories with testable acceptance criteria using the Given/When/Then format.
+This section translates the assigned functional requirements into user stories with testable acceptance criteria using the Given/When/Then format.
 
 ### 3.1 US-01: Customer Registration
 
@@ -239,6 +239,215 @@ As a finance team member, I want every wallet balance movement to be recorded in
 - **When** the system records its effect on the wallet.
 - **Then** the system creates a new ledger entry without modifying or deleting previous entries.
 
+### 3.6 US-13: Payment Timeout and Retry Handling
+
+**Requirement:** FR-13
+**Priority:** Must
+
+**User Story:**
+
+As a customer, I want the system to handle payment timeouts and retry the payment inquiry so that I can receive an accurate payment status without losing my reserved funds.
+
+**Acceptance Criteria:**
+
+**AC-01: Payment Timeout**
+
+- **Given** a payment request has been sent to a live biller and no response is received within 10 seconds.
+- **When** the payment request times out.
+- **Then** the system changes the payment status to Unknown and keeps the funds held in the wallet.
+
+**AC-02: Retry Unknown Payment**
+
+- **Given** a payment has an Unknown status.
+- **When** the scheduled retry attempts become due.
+- **Then** the system re-queries the biller up to 3 times, after 1, 5, and 15 minutes respectively.
+
+**AC-03: Retry Attempts Exhausted**
+
+- **Given** a payment remains Unknown after all 3 retry attempts.
+- **When** the final retry does not provide a conclusive result.
+- **Then** the system keeps the payment Unknown and waits for reconciliation without automatically refunding the held funds.
+
+### 3.7 US-14: Asynchronous Payment Callbacks
+
+**Requirement:** FR-14
+**Priority:** Must
+
+**User Story:**
+
+As a PayLink system, I want to accept asynchronous payment callbacks from TopUpNet and ignore duplicate callbacks so that payment statuses are updated accurately without processing the same callback more than once.
+
+**Acceptance Criteria:**
+
+**AC-01: Process Payment Callback**
+
+- **Given** a payment request has been accepted by TopUpNet.
+- **When** the system receives an asynchronous callback indicating success or failure.
+- **Then** the system updates the payment status according to the callback result.
+
+**AC-02: Ignore Duplicate Callback**
+
+- **Given** the system has already processed a callback for a payment.
+- **When** the same callback is received again.
+- **Then** the system ignores the duplicate callback and logs it without processing it again.
+
+### 3.8 US-15: Multiple Biller Integrations
+
+**Requirement:** FR-15
+**Priority:** Must
+
+**User Story:**
+
+As a PayLink system, I want to integrate with multiple billers using their different communication protocols and formats so that customers can pay bills through different service providers.
+
+**Acceptance Criteria:**
+
+**AC-01: Support Required Billers**
+
+- **Given** customers need to pay electricity, water, and mobile bills.
+- **When** the system processes requests for these services.
+- **Then** the system supports ElectroCo, AquaCo, and TopUpNet integrations.
+
+**AC-02: Handle Different Biller Formats**
+
+- **Given** each biller uses a different communication protocol and data format.
+- **When** the system sends requests to or receives responses from a biller.
+- **Then** the system handles ElectroCo using REST/JSON, AquaCo using SOAP-style XML over HTTP, and TopUpNet using REST/JSON with asynchronous callbacks.
+
+**AC-03: Optional NetCo Integration**
+
+- **Given** the system is configured to support NetCo.
+- **When** NetCo batch processing is enabled.
+- **Then** the system supports submitting daily payment CSV files and processing the result files received the following morning.
+
+### 3.9 US-16: Service Fees and Promotions
+
+**Requirement:** FR-16
+**Priority:** Must
+
+**User Story:**
+
+As a customer, I want the system to calculate service fees according to the biller type and applicable promotion period so that I am charged the correct payment amount.
+
+**Acceptance Criteria:**
+
+**AC-01: Calculate Standard Service Fees**
+
+- **Given** a customer makes a payment outside a promotion period.
+- **When** the system calculates the service fee.
+- **Then** the system applies the following rules:
+    - Electricity and water: Fixed fee of 2.50 EGP.
+    - Mobile top-up: 1.5% of the amount, with a minimum fee of 1 EGP.
+    - Internet: 2 EGP for payments up to 200 EGP and 4 EGP for payments above 200 EGP.
+
+**AC-02: Apply Promotion Period**
+
+- **Given** a customer makes a payment to the biller selected for an active promotion.
+- **When** the payment date falls within the configured promotion start and end dates.
+- **Then** the system applies a service fee of 0 EGP for that biller.
+
+### 3.10 US-17: Agent Payments and Commission
+
+**Requirement:** FR-17
+**Priority:** Should
+
+**User Story:**
+
+As an agent, I want to make bill payments on behalf of customers and earn a commission so that I can provide payment services and receive compensation for successful transactions.
+
+**Acceptance Criteria:**
+
+**AC-01: Agent Payment**
+
+- **Given** an agent submits a valid payment request on behalf of a customer.
+- **When** the system processes the payment request.
+- **Then** the system processes the payment using the customer's wallet.
+
+**AC-02: Calculate and Credit Commission**
+
+- **Given** an agent-assisted payment is successfully completed.
+- **When** the system calculates the agent's commission.
+- **Then** the system calculates 40% of the service fee and credits it to the agent's wallet.
+
+### 3.11 US-18: Payment Limits
+
+**Requirement:** FR-18
+**Priority:** Must
+
+**User Story:**
+
+As a customer, I want the system to validate single-payment and daily payment limits so that payments exceeding the allowed limits are rejected with a clear explanation.
+
+**Acceptance Criteria:**
+
+**AC-01: Validate Single-Payment Limits**
+
+- **Given** a customer submits a payment below 5 EGP or above 10,000 EGP.
+- **When** the system validates the payment amount.
+- **Then** the system rejects the payment and provides a clear reason.
+
+**AC-02: Validate Daily Payment Limits**
+
+- **Given** a customer submits a payment that exceeds their applicable daily payment limit.
+- **When** the system validates the customer's total daily payments.
+- **Then** the system rejects the payment if the limit exceeds 5,000 EGP for Basic accounts or 30,000 EGP for Verified accounts, and provides a clear reason.
+
+### 3.12 US-19: Payment Velocity Checks and Account Blocking
+
+**Requirement:** FR-19
+**Priority:** Should
+
+**User Story:**
+
+As a PayLink system, I want to monitor the number of payments made by each account within a specific time period so that accounts exceeding the allowed payment frequency are temporarily blocked.
+
+**Acceptance Criteria:**
+
+**AC-01: Exceed Payment Frequency Limit**
+
+- **Given** an account makes more than 5 payments within 60 seconds.
+- **When** the system detects that the payment frequency limit has been exceeded.
+- **Then** the system blocks the account for 10 minutes.
+
+### 3.13 US-20: Support Payment Search and History
+
+**Requirement:** FR-20
+**Priority:** Must
+
+**User Story:**
+
+As a support employee, I want to search for a payment using its unique reference so that I can review its complete history and investigate payment issues.
+
+**Acceptance Criteria:**
+
+**AC-01: Search Payment by Reference**
+
+- **Given** a support employee provides a payment reference.
+- **When** the employee searches for the payment.
+- **Then** the system retrieves the matching payment and displays its full history.
+
+### 3.14 US-21: Support Account Blocking and Unblocking
+
+**Requirement:** FR-21
+**Priority:** Should
+
+**User Story:**
+
+As a support employee, I want to block and unblock customer accounts so that I can manage account access when necessary.
+
+**Acceptance Criteria:**
+
+**AC-01: Block Account**
+
+- **Given** a support employee selects an account that is not blocked.
+- **When** the employee submits a block request.
+- **Then** the system blocks the selected account.
+
+**AC-02: Unblock Account**
+
+- **Given** a customer account is currently blocked.
+- **When** a support employee submits an unblock request.
+- **Then** the system unblocks the selected account.
 
 
 
