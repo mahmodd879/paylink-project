@@ -1,4 +1,4 @@
-# Requirements
+# PayLink – Phase 1 Requirements
 
 ## 1. Problem Summary
 
@@ -12,7 +12,7 @@ Additionally, PayLink must maintain accurate financial records through a ledger,
 
 The system is designed using a modular and extensible approach, allowing new billers and services to be integrated without modifying the existing payment processing logic.
 
-
+---
 
 ## 2. Stakeholders
 
@@ -106,11 +106,11 @@ The following considerations guide the system design:
 - **Service Availability:** The system must remain reliable even when external billers or notification providers experience temporary failures.
 - **Regulatory Compliance:** Financial operations must maintain appropriate records and follow applicable regulatory requirements.
 
-
+---
 
 ## 3. Functional Requirements — User Stories
 
-This section translates the assigned functional requirements into user stories with testable acceptance criteria using the Given/When/Then format.
+This section translates the 28 functional requirements from the project brief into user stories with testable acceptance criteria using the Given/When/Then format.
 
 ### 3.1 US-01: Customer Registration
 
@@ -239,9 +239,284 @@ As a finance team member, I want every wallet balance movement to be recorded in
 - **When** the system records its effect on the wallet.
 - **Then** the system creates a new ledger entry without modifying or deleting previous entries.
 
-### 3.6 US-13: Payment Timeout and Retry Handling
+### 3.6 US-06: Biller and Service Management
 
-**Requirement:** FR-13
+**Requirement:** FR-6  
+**Priority:** Must
+
+**User Story:**
+
+As an administrator, I want to add, edit, and disable billers and their services so that PayLink can change the services it offers without redeploying the system.
+
+**Acceptance Criteria:**
+
+**AC-01: Add a Biller and Service**
+
+- **Given** an authenticated administrator provides valid biller details and at least one service with its required input fields and its minimum and maximum amounts.
+- **When** the administrator submits the request.
+- **Then** the system stores the biller and its services as active and writes an audit log entry recording who made the change and when.
+
+**AC-02: Edit a Biller or Service**
+
+- **Given** an existing biller or service.
+- **When** the administrator changes its name, input fields, or minimum and maximum amounts.
+- **Then** the new values apply to new inquiries and payments, previous payments keep their original data, and an audit log entry records the old and new values.
+
+**AC-03: Disable a Biller**
+
+- **Given** an active biller.
+- **When** the administrator disables it.
+- **Then** the biller no longer appears in the customer biller list, new inquiries and payments for it are rejected with a "biller unavailable" reason, and payments already in progress continue normally.
+
+**AC-04: Unauthorized Access**
+
+- **Given** a user who does not have the administrator role.
+- **When** the user tries to add, edit, or disable a biller or service.
+- **Then** the system rejects the request and nothing is changed.
+
+**AC-05: Invalid Biller Data**
+
+- **Given** an administrator submits invalid data, such as a minimum amount greater than the maximum amount or a missing biller code.
+- **When** the request is processed.
+- **Then** the system rejects it and returns a validation error.
+
+### 3.7 US-07: View Billers and Required Input Fields
+
+**Requirement:** FR-7  
+**Priority:** Must
+
+**User Story:**
+
+As a customer, I want to see the list of available billers and the information each one requires so that I know what to enter before paying a bill.
+
+**Acceptance Criteria:**
+
+**AC-01: List Active Billers**
+
+- **Given** several billers exist and some of them are active.
+- **When** an authenticated customer requests the biller list.
+- **Then** the system returns only the active billers and their active services.
+
+**AC-02: Show Required Input Fields**
+
+- **Given** a customer selects a service.
+- **When** the customer requests the service details.
+- **Then** the system returns the input fields the service requires (for example, a meter number for electricity or a phone number for mobile top-up) with their types, and the minimum and maximum payment amounts.
+
+**AC-03: Hide Disabled Billers**
+
+- **Given** a biller or service has been disabled.
+- **When** a customer requests the biller list.
+- **Then** the disabled biller or service is not included.
+
+### 3.8 US-08: Bill Inquiry with Fee and Total
+
+**Requirement:** FR-8  
+**Priority:** Must
+
+**User Story:**
+
+As a customer, I want to inquire about my bill and see the amount, the fee, and the total before paying so that I know exactly what will be deducted from my wallet.
+
+**Acceptance Criteria:**
+
+**AC-01: Successful Inquiry**
+
+- **Given** an authenticated customer selects an active service and enters valid required fields, and the biller reports a bill of 350.00 EGP.
+- **When** the customer requests a bill inquiry.
+- **Then** the system returns the bill amount of 350.00 EGP, the service fee of 2.50 EGP calculated from the configured fee rules, the total of 352.50 EGP, and the time the inquiry expires, without moving any money.
+
+**AC-02: Invalid Input Fields**
+
+- **Given** a customer omits a required field or enters a value in an invalid format.
+- **When** the customer requests a bill inquiry.
+- **Then** the system returns a validation error and does not call the biller.
+
+**AC-03: Biller Error or Timeout**
+
+- **Given** the biller returns an error or does not answer within the timeout.
+- **When** the customer requests a bill inquiry.
+- **Then** the system returns a clear error message, creates no usable inquiry, and leaves the wallet unchanged.
+
+**AC-04: No Bill Due**
+
+- **Given** the biller reports that no bill is due for the entered details.
+- **When** the customer requests a bill inquiry.
+- **Then** the system tells the customer that no bill is due and does not allow a payment for it.
+
+**AC-05: Inquiry Is Saved with Its Fee**
+
+- **Given** a successful inquiry has been returned to the customer.
+- **When** the inquiry is stored.
+- **Then** the system saves the bill amount, fee, total, and expiry time, so that the amounts shown to the customer are the amounts used if the customer pays before the expiry.
+
+### 3.9 US-09: Pay a Bill from the Wallet
+
+**Requirement:** FR-9  
+**Priority:** Must
+
+**User Story:**
+
+As a customer, I want to pay a bill from my wallet so that I do not have to visit the biller's office.
+
+**Acceptance Criteria:**
+
+**AC-01: Successful Payment**
+
+- **Given** an authenticated customer has a valid, unexpired inquiry with a total of 352.50 EGP, an available balance of at least 352.50 EGP, and passes the fraud checks.
+- **When** the customer submits the payment with an idempotency key.
+- **Then** the system holds 352.50 EGP, sends the payment to the biller, and when the biller confirms, the payment becomes Completed and the customer receives the payment reference and the final result.
+
+**AC-02: Insufficient Funds**
+
+- **Given** the customer's available balance is lower than the payment total.
+- **When** the customer submits the payment.
+- **Then** the payment becomes Rejected with an "insufficient funds" reason, no hold is created, and the biller is not called.
+
+**AC-03: Missing or Expired Inquiry**
+
+- **Given** the customer submits a payment with no inquiry, or with an expired inquiry.
+- **When** the system validates the request.
+- **Then** the system rejects the payment, asks the customer to run a new inquiry, and creates no hold.
+
+**AC-04: Payment Amount Must Match the Inquiry**
+
+- **Given** a valid inquiry exists.
+- **When** the customer submits a payment with an amount different from the inquiry total.
+- **Then** the system rejects the payment with a validation error.
+
+**AC-05: Disabled Biller**
+
+- **Given** the biller was disabled after the inquiry was made.
+- **When** the customer submits the payment.
+- **Then** the system rejects the payment with a "biller unavailable" reason and creates no hold.
+
+### 3.10 US-10: Idempotent Payment Requests
+
+**Requirement:** FR-10  
+**Priority:** Must
+
+**User Story:**
+
+As a customer, I want a repeated payment request not to charge me twice so that a slow or unstable network does not cost me money.
+
+**Acceptance Criteria:**
+
+**AC-01: Duplicate Request Returns the Original Result**
+
+- **Given** a payment was submitted with idempotency key K1.
+- **When** the same request with key K1 arrives again, whether the first payment is finished or still in progress.
+- **Then** the system returns the original payment reference and status, and creates no second payment, hold, ledger entry, or biller request.
+
+**AC-02: Different Keys Are Independent**
+
+- **Given** two payment requests with different idempotency keys.
+- **When** both are processed.
+- **Then** each is handled as a separate payment, subject to its own balance and fraud checks.
+
+**AC-03: Same Key with Different Content**
+
+- **Given** key K1 was already used for a payment.
+- **When** a new request uses K1 but with different details, such as another amount or another service.
+- **Then** the system rejects the new request with a conflict error and leaves the original payment unchanged.
+
+**AC-04: Simultaneous Duplicate Requests**
+
+- **Given** two identical requests with the same key arrive at the same moment.
+- **When** the system processes them.
+- **Then** exactly one payment is created and both requests receive the same result.
+
+**AC-05: Missing Idempotency Key**
+
+- **Given** a payment request without an idempotency key.
+- **When** the system validates the request.
+- **Then** the system rejects it with a validation error.
+
+### 3.11 US-11: Payment Life Cycle
+
+**Requirement:** FR-11  
+**Priority:** Must
+
+**User Story:**
+
+As a PayLink operator, I want every payment to follow the defined life cycle and no other transitions so that the payment status is always reliable and auditable.
+
+**Acceptance Criteria:**
+
+**AC-01: Allowed Transitions**
+
+- **Given** a payment is in one of the life cycle states.
+- **When** one of the defined events occurs.
+- **Then** the payment moves only to the state defined for that event: Initiated to FundsHeld or Rejected; FundsHeld to SentToBiller; SentToBiller to Completed, Failed, or Unknown; Unknown to Completed or Failed; Failed to Refunded.
+
+**AC-02: Illegal Transition Rejected**
+
+- **Given** a payment is in a state that does not allow the event, for example a Completed payment that receives a "failed" message from the biller.
+- **When** the system processes the event.
+- **Then** the system refuses the transition, keeps the current state, and logs the attempt.
+
+**AC-03: Final States**
+
+- **Given** a payment is in Completed, Rejected, or Refunded.
+- **When** any further event arrives.
+- **Then** the payment state does not change.
+
+**AC-04: Transition History**
+
+- **Given** a payment changes state.
+- **When** the transition is saved.
+- **Then** the system records the previous state, the new state, the time, and the reason.
+
+**AC-05: Unknown Is Never Refunded Automatically**
+
+- **Given** a payment is in the Unknown state.
+- **When** the system has not yet received a confirmation that the biller did not receive the payment.
+- **Then** the system does not release the hold and does not refund the customer.
+
+### 3.12 US-12: Fund Holds
+
+**Requirement:** FR-12  
+**Priority:** Must
+
+**User Story:**
+
+As a customer, I want my money to be reserved before the biller is called and returned if the payment fails so that I never lose money for a payment that did not happen.
+
+**Acceptance Criteria:**
+
+**AC-01: Hold Before Calling the Biller**
+
+- **Given** a payment passed the fraud checks and the wallet has enough funds.
+- **When** the system accepts the payment.
+- **Then** the total amount moves from the available balance to the held balance through ledger entries, the payment becomes FundsHeld, and only after that the request is sent to the biller.
+
+**AC-02: Hold Becomes a Charge on Success**
+
+- **Given** a payment is in SentToBiller and the biller confirms it.
+- **When** the payment becomes Completed.
+- **Then** the held amount becomes a final charge and the held balance decreases by the payment total.
+
+**AC-03: Hold Released on Failure**
+
+- **Given** a payment is in the Failed state.
+- **When** the system releases the hold.
+- **Then** the held amount returns to the available balance through a ledger entry, the payment becomes Refunded, and the customer's available balance equals its value before the payment.
+
+**AC-04: Hold Stays While Unknown**
+
+- **Given** a payment is in the Unknown state.
+- **When** the biller outcome is still not known.
+- **Then** the held amount stays held and is not available for other payments.
+
+**AC-05: Concurrent Payments**
+
+- **Given** a wallet balance covers only one of two payments that arrive at the same moment.
+- **When** both are processed.
+- **Then** one payment is held and continues, the other becomes Rejected, and the available balance never becomes negative.
+
+### 3.13 US-13: Payment Timeout and Retry Handling
+
+**Requirement:** FR-13  
 **Priority:** Must
 
 **User Story:**
@@ -268,9 +543,9 @@ As a customer, I want the system to handle payment timeouts and retry the paymen
 - **When** the final retry does not provide a conclusive result.
 - **Then** the system keeps the payment Unknown and waits for reconciliation without automatically refunding the held funds.
 
-### 3.7 US-14: Asynchronous Payment Callbacks
+### 3.14 US-14: Asynchronous Payment Callbacks
 
-**Requirement:** FR-14
+**Requirement:** FR-14  
 **Priority:** Must
 
 **User Story:**
@@ -291,9 +566,9 @@ As a PayLink system, I want to accept asynchronous payment callbacks from TopUpN
 - **When** the same callback is received again.
 - **Then** the system ignores the duplicate callback and logs it without processing it again.
 
-### 3.8 US-15: Multiple Biller Integrations
+### 3.15 US-15: Multiple Biller Integrations
 
-**Requirement:** FR-15
+**Requirement:** FR-15  
 **Priority:** Must
 
 **User Story:**
@@ -320,9 +595,9 @@ As a PayLink system, I want to integrate with multiple billers using their diffe
 - **When** NetCo batch processing is enabled.
 - **Then** the system supports submitting daily payment CSV files and processing the result files received the following morning.
 
-### 3.9 US-16: Service Fees and Promotions
+### 3.16 US-16: Service Fees and Promotions
 
-**Requirement:** FR-16
+**Requirement:** FR-16  
 **Priority:** Must
 
 **User Story:**
@@ -336,9 +611,9 @@ As a customer, I want the system to calculate service fees according to the bill
 - **Given** a customer makes a payment outside a promotion period.
 - **When** the system calculates the service fee.
 - **Then** the system applies the following rules:
-    - Electricity and water: Fixed fee of 2.50 EGP.
-    - Mobile top-up: 1.5% of the amount, with a minimum fee of 1 EGP.
-    - Internet: 2 EGP for payments up to 200 EGP and 4 EGP for payments above 200 EGP.
+  - Electricity and water: Fixed fee of 2.50 EGP.
+  - Mobile top-up: 1.5% of the amount, with a minimum fee of 1 EGP.
+  - Internet: 2 EGP for payments up to 200 EGP and 4 EGP for payments above 200 EGP.
 
 **AC-02: Apply Promotion Period**
 
@@ -346,9 +621,9 @@ As a customer, I want the system to calculate service fees according to the bill
 - **When** the payment date falls within the configured promotion start and end dates.
 - **Then** the system applies a service fee of 0 EGP for that biller.
 
-### 3.10 US-17: Agent Payments and Commission
+### 3.17 US-17: Agent Payments and Commission
 
-**Requirement:** FR-17
+**Requirement:** FR-17  
 **Priority:** Should
 
 **User Story:**
@@ -369,9 +644,9 @@ As an agent, I want to make bill payments on behalf of customers and earn a comm
 - **When** the system calculates the agent's commission.
 - **Then** the system calculates 40% of the service fee and credits it to the agent's wallet.
 
-### 3.11 US-18: Payment Limits
+### 3.18 US-18: Payment Limits
 
-**Requirement:** FR-18
+**Requirement:** FR-18  
 **Priority:** Must
 
 **User Story:**
@@ -392,9 +667,9 @@ As a customer, I want the system to validate single-payment and daily payment li
 - **When** the system validates the customer's total daily payments.
 - **Then** the system rejects the payment if the limit exceeds 5,000 EGP for Basic accounts or 30,000 EGP for Verified accounts, and provides a clear reason.
 
-### 3.12 US-19: Payment Velocity Checks and Account Blocking
+### 3.19 US-19: Payment Velocity Checks and Account Blocking
 
-**Requirement:** FR-19
+**Requirement:** FR-19  
 **Priority:** Should
 
 **User Story:**
@@ -409,9 +684,9 @@ As a PayLink system, I want to monitor the number of payments made by each accou
 - **When** the system detects that the payment frequency limit has been exceeded.
 - **Then** the system blocks the account for 10 minutes.
 
-### 3.13 US-20: Support Payment Search and History
+### 3.20 US-20: Support Payment Search and History
 
-**Requirement:** FR-20
+**Requirement:** FR-20  
 **Priority:** Must
 
 **User Story:**
@@ -426,9 +701,9 @@ As a support employee, I want to search for a payment using its unique reference
 - **When** the employee searches for the payment.
 - **Then** the system retrieves the matching payment and displays its full history.
 
-### 3.14 US-21: Support Account Blocking and Unblocking
+### 3.21 US-21: Support Account Blocking and Unblocking
 
-**Requirement:** FR-21
+**Requirement:** FR-21  
 **Priority:** Should
 
 **User Story:**
@@ -449,141 +724,174 @@ As a support employee, I want to block and unblock customer accounts so that I c
 - **When** a support employee submits an unblock request.
 - **Then** the system unblocks the selected account.
 
-
-
-
-
 ### 3.22 US-22: Payment Completion and Failure Notifications
-**Requirement:** FR-22  
-**Priority:** Must  
 
-**User Story:**  
+**Requirement:** FR-22  
+**Priority:** Must
+
+**User Story:**
+
 As a customer, I want to receive an SMS and a push notification when my payment is completed or fails so that I am immediately informed of the transaction outcome.
 
-**Acceptance Criteria:**  
-**AC-01: Notification on Payment Completion**  
-- Given a customer's payment transitions to the Completed state.  
-- When the payment outcome is finalized.  
-- Then the system sends both an SMS and a push notification containing the payment reference and completion details to the customer.  
+**Acceptance Criteria:**
 
-**AC-02: Notification on Payment Failure**  
-- Given a customer's payment fails.  
-- When the failure is recorded by the system.  
-- Then the system sends both an SMS and a push notification informing the customer of the failed payment and that held funds have been released.  
----
+**AC-01: Notification on Payment Completion**
+
+- **Given** a customer's payment transitions to the Completed state.
+- **When** the payment outcome is finalized.
+- **Then** the system sends both an SMS and a push notification containing the payment reference and completion details to the customer.
+
+**AC-02: Notification on Payment Failure**
+
+- **Given** a customer's payment fails.
+- **When** the failure is recorded by the system.
+- **Then** the system sends both an SMS and a push notification informing the customer of the failed payment and that held funds have been released.
+
 ### 3.23 US-23: Notification Retry Mechanism
-**Requirement:** FR-23  
-**Priority:** Should  
 
-**User Story:**  
+**Requirement:** FR-23  
+**Priority:** Should
+
+**User Story:**
+
 As a system operator, I want failed notifications to be automatically retried up to three times before being marked as undelivered so that temporary provider issues do not cause missed customer alerts.
 
-**Acceptance Criteria:**  
-**AC-01: Successful Retry Within Limit**  
-- Given a notification fails to deliver on the initial attempt.  
-- When the system retries sending the notification within the 3-attempt limit and the provider responds successfully.  
-- Then the system marks the notification status as Delivered and stops further retries.  
+**Acceptance Criteria:**
 
-**AC-02: Exhausting Maximum Retries**  
-- Given a notification fails on the initial attempt and all 3 subsequent retry attempts.  
-- When the third retry fails.  
-- Then the system marks the notification status as Undelivered and stops further automatic retry attempts.  
----
+**AC-01: Successful Retry Within Limit**
+
+- **Given** a notification fails to deliver on the initial attempt.
+- **When** the system retries sending the notification within the 3-attempt limit and the provider responds successfully.
+- **Then** the system marks the notification status as Delivered and stops further retries.
+
+**AC-02: Exhausting Maximum Retries**
+
+- **Given** a notification fails on the initial attempt and all 3 subsequent retry attempts.
+- **When** the third retry fails.
+- **Then** the system marks the notification status as Undelivered and stops further automatic retry attempts.
+
 ### 3.24 US-24: Dynamic Fee and Limit Configuration
-**Requirement:** FR-24  
-**Priority:** Should  
 
-**User Story:**  
+**Requirement:** FR-24  
+**Priority:** Should
+
+**User Story:**
+
 As an administrator, I want to edit service fee and payment limit values dynamically so that business rules can be updated without redeploying the backend application.
 
-**Acceptance Criteria:**  
-**AC-01: Update Fee or Limit Without Redeployment**  
-- Given an authenticated administrator accesses the system configuration settings.  
-- When the administrator updates a valid service fee or daily payment limit value and saves the change.  
-- Then the system persists the new value and applies it immediately to subsequent transactions without requiring an application restart or redeployment.  
+**Acceptance Criteria:**
 
-**AC-02: Invalid Configuration Value**  
-- Given an administrator attempts to set a negative or invalid fee or limit value.  
-- When the administrator submits the update.  
-- Then the system rejects the change, retains the previous valid configuration, and returns a validation error.  
----
+**AC-01: Update Fee or Limit Without Redeployment**
+
+- **Given** an authenticated administrator accesses the system configuration settings.
+- **When** the administrator updates a valid service fee or daily payment limit value and saves the change.
+- **Then** the system persists the new value and applies it immediately to subsequent transactions without requiring an application restart or redeployment.
+
+**AC-02: Invalid Configuration Value**
+
+- **Given** an administrator attempts to set a negative or invalid fee or limit value.
+- **When** the administrator submits the update.
+- **Then** the system rejects the change, retains the previous valid configuration, and returns a validation error.
+
 ### 3.25 US-25: Comprehensive Audit Logging
-**Requirement:** FR-25  
-**Priority:** Must  
 
-**User Story:**  
+**Requirement:** FR-25  
+**Priority:** Must
+
+**User Story:**
+
 As a compliance auditor or finance team member, I want every money movement and administrative action to be recorded in an immutable audit log so that all critical operations are traceable and accountable.
 
-**Acceptance Criteria:**  
-**AC-01: Log Money Movements**  
-- Given any financial operation occurs (such as a top-up, fund hold, payment completion, commission payout, or refund).  
-- When the operation is processed.  
-- Then the system writes an audit log entry capturing the actor, timestamp, transaction reference, amount, and action details.  
+**Acceptance Criteria:**
 
-**AC-02: Log Administrative Actions**  
-- Given an administrator performs a configuration or management action (such as modifying fees, limits, or biller statuses).  
-- When the action is executed.  
-- Then the system records an audit log entry with the administrator's identity, timestamp, and before/after values.  
----
+**AC-01: Log Money Movements**
+
+- **Given** any financial operation occurs (such as a top-up, fund hold, payment completion, commission payout, or refund).
+- **When** the operation is processed.
+- **Then** the system writes an audit log entry capturing the actor, timestamp, transaction reference, amount, and action details.
+
+**AC-02: Log Administrative Actions**
+
+- **Given** an administrator performs a configuration or management action (such as modifying fees, limits, or biller statuses).
+- **When** the action is executed.
+- **Then** the system records an audit log entry with the administrator's identity, timestamp, and before/after values.
+
 ### 3.26 US-26: Daily Reconciliation Report Generation
-**Requirement:** FR-26  
-**Priority:** Should  
 
-**User Story:**  
+**Requirement:** FR-26  
+**Priority:** Should
+
+**User Story:**
+
 As a finance team member, I want the system to generate a daily reconciliation report from a biller's settlement file so that I can verify internal payment records against biller settlements and identify discrepancies.
 
-**Acceptance Criteria:**  
-**AC-01: Generate Reconciliation Report with Matches and Discrepancies**  
-- Given a valid daily settlement file is uploaded or received from a biller.  
-- When the system runs the daily reconciliation process.  
-- Then the system compares settlement records against internal payment records and produces a report summarizing matched transactions, missing records, and amount mismatches.  
+**Acceptance Criteria:**
 
-**AC-02: Invalid Settlement File Format**  
-- Given a malformed or unreadable settlement file is provided.  
-- When the reconciliation process is triggered.  
-- Then the system aborts the reconciliation for that file and logs a descriptive file parsing error.  
----
+**AC-01: Generate Reconciliation Report with Matches and Discrepancies**
+
+- **Given** a valid daily settlement file is uploaded or received from a biller.
+- **When** the system runs the daily reconciliation process.
+- **Then** the system compares settlement records against internal payment records and produces a report summarizing matched transactions, missing records, and amount mismatches.
+
+**AC-02: Invalid Settlement File Format**
+
+- **Given** a malformed or unreadable settlement file is provided.
+- **When** the reconciliation process is triggered.
+- **Then** the system aborts the reconciliation for that file and logs a descriptive file parsing error.
+
 ### 3.27 US-27: Completed Payment Refund Request and Approval
-**Requirement:** FR-27  
-**Priority:** Could  
 
-**User Story:**  
+**Requirement:** FR-27  
+**Priority:** Could
+
+**User Story:**
+
 As a customer, I want to request a refund for a completed payment so that a support employee can review and approve returning the funds to my wallet when eligible.
 
-**Acceptance Criteria:**  
-**AC-01: Submit Refund Request**  
-- Given a customer has a payment in the Completed state with no active refund request.  
-- When the customer submits a refund request with a valid reason.  
-- Then the system creates a pending refund record linked to the original payment without altering the original Completed payment state.  
+**Acceptance Criteria:**
 
-**AC-02: Support Employee Approves Refund**  
-- Given a pending refund request exists.  
-- When an authorized support employee approves the refund request.  
-- Then the system credits the refunded amount back to the customer's available wallet balance, records the corresponding ledger and audit entries, and marks the refund request as Approved.  
+**AC-01: Submit Refund Request**
 
-**AC-03: Support Employee Rejects Refund**  
-- Given a pending refund request exists.  
-- When an authorized support employee rejects the refund request.  
-- Then the system marks the refund request as Rejected and leaves the customer's wallet balance unchanged.  
----
+- **Given** a customer has a payment in the Completed state with no active refund request.
+- **When** the customer submits a refund request with a valid reason.
+- **Then** the system creates a pending refund record linked to the original payment without altering the original Completed payment state.
+
+**AC-02: Support Employee Approves Refund**
+
+- **Given** a pending refund request exists.
+- **When** an authorized support employee approves the refund request.
+- **Then** the system credits the refunded amount back to the customer's available wallet balance, records the corresponding ledger and audit entries, and marks the refund request as Approved.
+
+**AC-03: Support Employee Rejects Refund**
+
+- **Given** a pending refund request exists.
+- **When** an authorized support employee rejects the refund request.
+- **Then** the system marks the refund request as Rejected and leaves the customer's wallet balance unchanged.
+
 ### 3.28 US-28: Daily Operational Totals Dashboard
-**Requirement:** FR-28  
-**Priority:** Could  
 
-**User Story:**  
+**Requirement:** FR-28  
+**Priority:** Could
+
+**User Story:**
+
 As an administrator, I want to view daily operational totals—including total payments, service fees earned, agent commissions paid, and failures per biller—so that I can monitor daily system performance and financial metrics.
 
-**Acceptance Criteria:**  
-**AC-01: View Daily Totals Summary**  
-- Given transactions have been processed on a selected date.  
-- When an authenticated administrator requests the daily totals report.  
-- Then the system displays the total completed payment volume, total service fees earned, total agent commissions paid, and the failure count broken down per biller for that day.  
+**Acceptance Criteria:**
 
-**AC-02: Date With No Transactions**  
-- Given no transactions occurred on a selected date.  
-- When an authenticated administrator requests the daily totals report.  
-- Then the system displays zero values for all totals and an empty failure breakdown without errors.
+**AC-01: View Daily Totals Summary**
 
+- **Given** transactions have been processed on a selected date.
+- **When** an authenticated administrator requests the daily totals report.
+- **Then** the system displays the total completed payment volume, total service fees earned, total agent commissions paid, and the failure count broken down per biller for that day.
+
+**AC-02: Date With No Transactions**
+
+- **Given** no transactions occurred on a selected date.
+- **When** an authenticated administrator requests the daily totals report.
+- **Then** the system displays zero values for all totals and an empty failure breakdown without errors.
+
+---
 
 ## 4. Questions, Ambiguities, and Decisions
 
@@ -599,6 +907,14 @@ During the requirements analysis, several details were identified as unclear or 
 | Q-06 | Refund | How can completed payments be refunded if Completed is a final payment state? | Consider managing completed-payment refunds through a separate refund record and approval process without changing the original payment state. Confirm this approach with the instructor. | Pending |
 | Q-07 | Unknown Payments | What happens if a payment remains Unknown after all three retries? | Keep the funds held and wait for reconciliation. Do not issue an automatic refund while the payment outcome remains uncertain. | Defined by brief |
 | Q-08 | Bill Inquiry | How long does a bill inquiry remain valid before payment? | Define an inquiry expiration period and require the system to validate the inquiry before processing payment. The exact validity period must be agreed upon. | Pending |
+| Q-09 | Idempotency | What is the scope of an idempotency key and how long is it kept? | A key is unique per customer. Keys are kept for 24 hours (team assumption; the brief gives no value). | Pending |
+| Q-10 | Idempotency | What happens when the same key arrives with different request details? | Reject with a conflict error and keep the original payment unchanged. | Proposed |
+| Q-11 | Biller Management | What happens to payments in progress when a biller is disabled? | They continue to completion. Only new inquiries and payments are blocked. | Proposed |
+| Q-12 | Bill Inquiry | NetCo has no live inquiry. How does FR-8 apply to it? | FR-8 applies to the live billers (ElectroCo, AquaCo, TopUpNet). NetCo is optional in the brief and is handled in the batch design if implemented. | Pending |
+| Q-13 | Bill Inquiry | If fee rules change between the inquiry and the payment, which fee applies? | The fee saved with the inquiry applies until the inquiry expires. Refines Q-08: proposed validity of 5 minutes (team assumption). | Proposed |
+| Q-14 | Payment | Can a customer pay part of a bill? | No. The payment must equal the inquiry total. AquaCo also rejects payments above the bill amount. | Proposed |
+| Q-15 | Wallet / Hold | The balance is the sum of ledger entries, so how is the held balance represented? | Each ledger entry has a bucket (AVAILABLE or HELD). A hold is a pair of entries: minus from AVAILABLE and plus to HELD. Both balances are sums over the ledger. | Proposed |
+| Q-16 | Life Cycle | The brief says Refunded is final and Failed leads to Refunded, while Q-06 discusses refunding Completed payments. | Failed to Refunded means the hold was released (a state change). A refund of a Completed payment (FR-27, Could) uses a separate refund record and does not change the original payment state. Clarifies Q-06. | Proposed |
 
 ### 4.1 Decision Management
 
@@ -606,7 +922,7 @@ The proposed decisions will be reviewed by the project team before implementatio
 
 Any unresolved business rule will be documented and, when necessary, clarified with the instructor to ensure consistency across requirements, diagrams, and implementation.
 
-
+---
 
 ## 5. Requirements Prioritization
 
@@ -628,3 +944,18 @@ The following table summarizes the priorities assigned to all 28 functional requ
 - **Could:** Optional features that may be implemented if time and resources permit.
 
 All functional requirements retain the priorities specified in the original project brief.
+
+---
+
+## 6. Non-Functional Requirements
+
+The following six non-functional requirements are measurable. Each requirement includes a method for demonstrating its result through tests or reports.
+
+| ID | Quality | Measurable Requirement | Evidence (How It Is Proven) |
+|---|---|---|---|
+| NFR-01 | Correctness | 0 double charges and 0 negative wallet balances in the duplicate and concurrency tests. | Automated tests for hard case 1 (duplicate request) and hard case 4 (simultaneous payments, balance covers only one), plus a database check that returns 0 wallets with a negative available balance. Shown in the CI test report. |
+| NFR-02 | Performance | The system sustains 100 payments per second for 60 seconds against the mock billers, with fewer than 1% server errors (the error limit is a team assumption). | Load test run against the mock billers. The result (throughput and error rate) is stored in the Phase 2 report. |
+| NFR-03 | Resilience | During a 60-second outage of one biller, 0 payments to the other billers fail because of that outage. A payment to the failing biller becomes Unknown after the 10-second timeout and its money stays held. | Integration test with a mock biller configured to fail or be slow (hard cases 2 and 3), run while payments to the other billers continue. |
+| NFR-04 | Modifiability | Adding a new biller changes 0 files outside the Biller Integration module and configuration. | Hard case 8: the pull request that adds a mock biller, with its `git diff --stat` shown in the report. A review of the ElectroCo v2 change request. |
+| NFR-05 | Auditability | 100% of money movements and admin actions have an audit record with who, when, and why. | A SQL query that returns 0 ledger entries without an audit record, and an automated test that checks this after each payment scenario. |
+| NFR-06 | Testability | At least 70% line coverage on the domain logic, measured in CI. | A coverage report (JaCoCo for Spring Boot) produced by the GitHub Actions pipeline on every push. |
