@@ -148,124 +148,91 @@ ChatGPT generated an updated PlantUML diagram showing the three retry attempts e
 
 **Verdict:** Fixed — the revised PlantUML source includes the retry transitions and clarifies that unresolved payments remain Unknown until reconciliation provides a conclusive outcome. Final rendered diagram requires visual verification.
 
-
 ---
 
-## 4. Requirements and NFRs, FR-6 to FR-12 (Member 2)
+## 4. User Stories for FR-13 to FR-21 (Member 3)
 
-**Date:** 2026-11-23
-**Author:** Member 2 - Nada
-**Stage:** Requirements
-**Tool and Model:** Claude Sonnet 5.5
+**Date:** 2026-11-23 
+**Author:** Member 3 - Mariem
+**Stage:** Requirements Engineering 
+**Tool and Model:** ChatGPT (GPT-6)
 
 **Task:**
 
-Write user stories for FR-6 to FR-12 and six measurable non-functional requirements (NFRs) for the PayLink project.
+Document the assigned functional requirements (FR-13 to FR-21) as user stories in the project requirements document.
 
 **Initial Prompt Summary:**
 
-Gave Claude the team's Phase 1 guide, which summarizes the project but does not include the full project brief, and asked for the user stories for FR-6 to FR-12 and six measurable NFRs, each with a way to prove it.
+Asked ChatGPT to analyze the assigned functional requirements and convert them into clear, consistent user stories while preserving the business rules, constraints, and expected system behavior defined in the project brief.
 
-**Summary of Initial AI Answer:**
+**Summary of AI Answer:**
 
-Claude suggested a table of six NFRs with example numbers, including 80% test coverage and a p95 bill inquiry time under 2 seconds. It stated that the numbers were examples and should be adjusted against the brief.
+ChatGPT helped formulate User Stories US-13 to US-21, covering:
+
+- Payment timeout and retry handling.
+- Asynchronous callbacks and duplicate callback handling.
+- Integration with multiple billers using different communication formats.
+- Service fees and promotional periods.
+- Agent-assisted payments and commission.
+- Single-payment and daily transaction limits.
+- Account velocity restrictions.
+- Payment history lookup by support employees.
+- Customer account blocking and unblocking.
 
 **Issue Identified During Review:**
 
-The example numbers did not match the project brief, because the AI did not have the full brief when it produced them.
+The generated user stories required careful comparison with the original project brief to ensure that no business rules were invented or omitted. Particular attention was given to the distinction between an asynchronous payment being accepted and being completed, and to the requirement that payments with an Unknown status must not be automatically refunded.
 
-The brief requires at least 70% line coverage on domain logic and 100 payments per second sustained for 1 minute.
+**Improvement and Human Review:**
 
-**Improved Prompt Summary:**
+Reviewed the generated user stories against the assigned functional requirements and the business rules in the project brief. Adjusted the wording to preserve the specified limits, fee calculations, retry intervals, and payment lifecycle behavior.
 
-Uploaded the full project brief and asked Claude to:
-
-1. Use only numbers that appear in the brief.
-2. Follow the style and priorities of Person 1's `requirements.md`.
-3. Mark every assumption it makes.
-
-**Summary of Improved AI Answer:**
-
-Claude rewrote the NFRs using the quality table in the brief and wrote seven user stories (US-06 to US-12) with Must priority, matching the priority table in `requirements.md`. It marked its own assumptions as team assumptions: 5-minute inquiry validity, 24-hour idempotency key retention, and a 1% error limit for the performance test.
-
-**Verdict:** Fixed — every NFR number was checked against section 3.3 of the brief and every priority against Person 1's table. The marked assumptions still require team confirmation.
+**Verdict:** Reviewed and incorporated — User Stories US-13 to US-21 were added to `requirements.md` after checking their consistency with the project requirements.
 
 ---
 
-## 5. ER Diagram (Member 2)
+## 5. Payment Sequence Diagrams and PlantUML Automation (Member 3)
 
-**Date:** 2026-11-23
-**Author:** Member 2 - Nada
-**Stage:** Database Design
-**Tool and Model:** Claude Sonnet 5.5
-
-**Task:**
-
-Create the database ER diagram for PayLink using PlantUML.
-
-**Initial Prompt Summary:**
-
-Asked Claude to generate an ER diagram for the PayLink wallet backend with these constraints: no balance column (balances are sums of ledger entries), exact decimal types for money, at least 10 tables, and fees and limits stored in configuration tables.
-
-**Summary of Initial AI Answer:**
-
-Claude generated a diagram of about 24 tables, with idempotency in a separate table, a `refund` table, and the agent commission as a column in `payment`.
-
-**Issue Identified During Review:**
-
-Comparing the diagram with Person 1's Domain Class Diagram showed inconsistencies:
-
-- No TopUp table and no Commission table.
-- `refund` instead of RefundRequest.
-- No AccountHolder parent for Customer and Agent.
-- Some attribute names were different.
-
-The review also found items missing from the Domain Class Diagram itself, which were reported to Person 1: fee fields on BillInquiry, a FEE_INCOME ledger type, a `blockedUntil` field, the `Hold.releasedAt` name, and classes for notifications, the audit log, and fees.
-
-**Improved Prompt Summary:**
-
-Gave Claude Person 1's Domain Class Diagram and Payment State Diagram and asked it to align the ER diagram with their names, enumerations, and relationships.
-
-**Summary of Improved AI Answer:**
-
-Claude added the `account_holder`, `topup`, and `commission` tables, renamed `refund` to `refund_request`, moved the idempotency key into the `payment` table, and aligned names with the domain class. The final diagram has 25 tables.
-
-**Verdict:** Fixed — I compared the table names and payment states with Person 1's diagrams and checked the rendered image. The ER diagram is now consistent with the Domain Class Diagram and the Payment State Diagram.
-
----
-
-## 6. Requirements and User Stories, FR-22 to FR-28 (Member 4)
-
-**Date:** 2026-11-24
-**Author:** Member 4 - Mahmoud
-**Stage:** Requirements
-**Tool and Model:** Gemini
+**Date:** 2026-11-23 
+**Author:** Member 3 - Mariem 
+**Stage:** Sequence Diagram Design and DevOps Automation 
+**Tool and Model:** ChatGPT (GPT-6)
 
 **Task:**
 
-Draft and refine user stories with testable acceptance criteria for functional requirements FR-22 to FR-28 in `docs/requirements.md`.
+Design two PlantUML Sequence Diagrams representing the payment integration flows for the supported billers and configure GitHub Actions to automatically generate PNG and SVG images from PlantUML source files.
 
 **Initial Prompt Summary:**
 
-Provided the team's Phase 1 summary and requested initial draft structures for seven user stories (`US-22` to `US-28`) covering notifications, retry limits, dynamic fees/limits, audit logging, daily reconciliation, refund requests, and daily operational totals.
+Asked ChatGPT to analyze the payment requirements, biller integration protocols, payment lifecycle, timeout handling, retry rules, and asynchronous callback behavior, then recommend an appropriate sequence diagram structure.
 
 **Summary of Initial AI Answer:**
 
-The AI generated a preliminary outline but lacked the exact requirement wording and priority levels from the official project brief, requiring manual verification before drafting full acceptance criteria.
+ChatGPT recommended separating the payment flows into two diagrams:
 
-**Issue Identified During Review:**
+1. `PayBillSyncSequence.puml`: Covers synchronous bill payments through ElectroCo (REST/JSON) and AquaCo (SOAP-style XML over HTTP).
+2. `MobileTopUpAsyncSequence.puml`: Covers asynchronous mobile top-ups through TopUpNet (REST/JSON with asynchronous callbacks).
 
-During my review of the initial output against the project brief and Person 1's `requirements.md`, I identified several details that needed correction:
-- Ensuring `Completed` remains a final payment state when handling refund requests in `FR-27` (aligned with `Q-06` in `requirements.md`).
-- Explicitly specifying that held funds are released upon payment failure in `FR-22`.
-- Removing formatting artifacts and matching the exact `Given/When/Then` structure and MoSCoW priorities (`Must`, `Should`, `Could`) established in Section 5.
+NetCo was excluded because it uses a daily CSV batch process rather than a live payment integration.
 
-**Improved Prompt Summary:**
+**Issues Identified During Review:**
 
-Supplied the exact functional requirements table (`FR-22` to `FR-28`) from the project brief along with the formatting conventions from `requirements.md` to generate clean Markdown drafts matching the team's template.
+The diagrams required additional clarification to ensure that:
 
-**Summary of Improved AI Answer:**
+- A timeout changes the payment status to Unknown without automatically releasing the held funds.
+- Unknown payments are re-queried according to the specified retry intervals rather than resubmitting the original payment.
+- An Accepted response from TopUpNet does not mean that the payment is Completed.
+- Duplicate asynchronous callbacks are ignored and logged.
+- Notification delivery retries are represented for both successful and failed payment outcomes.
 
-The AI check the clean drafts for `US-22` to `US-28` following the repository's template, which I then reviewed, adjusted for consistency with the team's decisions, and integrated into `docs/requirements.md`.
+**Improvement and Human Review:**
 
-**Verdict:** Fixed — manually verified every acceptance criterion against the project brief and Person 1's prioritization table before committing to `docs/requirements.md`.
+Reviewed and refined the PlantUML source files to represent the synchronous and asynchronous flows separately, preserve the payment lifecycle, and clarify the timeout, retry, hold, callback, and notification behavior.
+
+Also configured a GitHub Actions workflow (`plantuml.yml`) to generate PNG and SVG versions of the diagrams whenever PlantUML source files are pushed.
+
+**Testing and Validation:**
+
+Pushed the workflow and diagram source files to the feature branch. The GitHub Actions workflow completed successfully, and the generated PNG and SVG files were uploaded to the branch.
+
+**Verdict:** Implemented and tested — Both sequence diagram source files and the PlantUML automation workflow were added to the feature branch. The workflow execution and image generation were verified successfully. Final integration into the main branch is subject to Pull Request review and approval.

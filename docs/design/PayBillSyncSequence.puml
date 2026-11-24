@@ -1,0 +1,217 @@
+
+@startuml
+title PayLink - Pay Bill (Synchronous Billers)
+autonumber
+
+actor Customer
+control PaymentService
+participant BillerService
+entity BillInquiry
+participant ElectroCo
+participant AquaCo
+entity Payment
+entity Wallet
+entity Hold
+entity LedgerEntry
+participant NotificationProvider
+
+note right of NotificationProvider
+  Retry notification delivery up to 3 times.
+  If all attempts fail, mark it as UNDELIVERED.
+end note
+
+== 1. Submit and Validate ==
+
+Customer -> PaymentService: submitPayment(biller, customerInput,\namount, idempotencyKey)
+
+activate PaymentService
+
+PaymentService -> PaymentService: checkIdempotencyKey()
+PaymentService -> PaymentService: validateAccountAndLimits()
+PaymentService -> PaymentService: performFraudChecks()
+
+break Validation fails or duplicate request
+    PaymentService --> Customer: rejectPayment(reason)
+end
+
+== 2. Bill Inquiry ==
+
+PaymentService -> BillerService: inquireBill(biller, customerInput)
+activate BillerService
+
+alt Electricity - ElectroCo
+    BillerService -> ElectroCo: sendInquiry(meterNumber)\n[REST/JSON]
+    activate ElectroCo
+    ElectroCo --> BillerService: inquiryResponse(billDetails)
+    deactivate ElectroCo
+
+else Water - AquaCo
+    BillerService -> AquaCo: sendInquiry(customerInput)\n[SOAP-style XML over HTTP]
+    activate AquaCo
+    AquaCo --> BillerService: inquiryResponse(billDetails)
+    deactivate AquaCo
+end
+
+BillerService -> BillInquiry: createInquiry(billDetails)
+BillerService --> PaymentService: returnBillDetails(billAmount, expiry)
+deactivate BillerService
+
+break Inquiry failed or bill details are invalid
+    PaymentService --> Customer: returnInquiryError(reason)
+end
+
+== 3. Calculate Amount and Reserve Funds ==
+
+PaymentService -> PaymentService: calculateServiceFee()
+PaymentService -> PaymentService: calculateTotalAmount()
+
+PaymentService -> Wallet: checkAvailableBalance(totalAmount)
+activate Wallet
+Wallet --> PaymentService: availableBalance
+deactivate Wallet
+
+break Insufficient available balance
+    PaymentService --> Customer: rejectPayment("Insufficient funds")
+end
+
+PaymentService -> Payment: createPayment(reference,\namount, fee, totalAmount, idempotencyKey)
+activate Payment
+
+PaymentService -> Wallet: holdFunds(totalAmount)
+activate Wallet
+
+Wallet -> Hold: createHold(totalAmount)
+activate Hold
+Hold --> Wallet: holdCreated
+deactivate Hold
+
+Wallet -> LedgerEntry: recordHold(totalAmount)
+activate LedgerEntry
+LedgerEntry --> Wallet: holdEntryRecorded
+deactivate LedgerEntry
+
+Wallet --> PaymentService: fundsHeld
+deactivate Wallet
+
+PaymentService -> Payment: updateState(FUNDS_HELD)
+PaymentService -> Payment: updateState(SENT_TO_BILLER)
+
+== 4. Send Payment to Biller ==
+
+PaymentService -> BillerService: sendPayment(reference, paymentDetails)
+activate BillerService
+
+alt Electricity - ElectroCo
+    BillerService -> ElectroCo: submitPayment(reference, amount)\n[REST/JSON]
+    activate ElectroCo
+    ElectroCo --> BillerService: paymentResponse
+    deactivate ElectroCo
+
+else Water - AquaCo
+    BillerService -> AquaCo: submitPayment(reference, amount)\n[SOAP-style XML over HTTP]
+    activate AquaCo
+    note right of AquaCo
+      AquaCo rejects payments
+      exceeding the bill amount.
+    end note
+    AquaCo --> BillerService: paymentResponse
+    deactivate AquaCo
+end
+
+BillerService --> PaymentService: normalizedPaymentResult
+deactivate BillerService
+
+== 5. Process Payment Result ==
+
+alt Payment confirmed successful
+    PaymentService -> Payment: updateState(COMPLETED)
+    PaymentService -> Wallet: captureHeldFunds(totalAmount)
+    activate Wallet
+    Wallet -> Hold: updateStatus(CAPTURED)
+    Wallet -> LedgerEntry: recordPaymentCapture(totalAmount)
+    Wallet --> PaymentService: fundsCaptured
+    deactivate Wallet
+
+    PaymentService -> NotificationProvider: sendSuccessNotification(reference)
+    activate NotificationProvider
+    note right of NotificationProvider
+      Retry notification delivery up to 3 times.
+      If all attempts fail, mark it as UNDELIVERED.
+    end note
+    NotificationProvider --> PaymentService: notificationResult
+    deactivate NotificationProvider
+
+    PaymentService --> Customer: paymentCompleted(reference)
+
+else Payment explicitly rejected
+    PaymentService -> Payment: updateState(FAILED)
+    PaymentService -> Wallet: releaseHeldFunds(totalAmount)
+    activate Wallet
+    Wallet -> Hold: updateStatus(RELEASED)
+    Wallet -> LedgerEntry: recordHoldRelease(totalAmount)
+    Wallet --> PaymentService: fundsReleased
+    deactivate Wallet
+
+    PaymentService -> Payment: updateState(REFUNDED)
+    PaymentService -> NotificationProvider: sendFailureNotification(reference, reason)
+    activate NotificationProvider
+    NotificationProvider --> PaymentService: notificationResult
+    deactivate NotificationProvider
+
+    PaymentService --> Customer: paymentFailed(reason)
+
+else No response within 10 seconds
+    PaymentService -> Payment: updateState(UNKNOWN)
+    note over PaymentService, Hold
+      Keep the funds on hold.
+      Do not automatically refund an UNKNOWN payment.
+    end note
+
+    loop Up to 3 status checks (after 1, 5, and 15 minutes)
+        PaymentService -> BillerService: checkPaymentStatus(reference)
+        activate BillerService
+        BillerService -> BillerService: routeStatusRequestToBiller()
+        BillerService --> PaymentService: statusResult
+        deactivate BillerService
+
+        alt Status confirmed successful
+            PaymentService -> Payment: updateState(COMPLETED)
+            PaymentService -> Wallet: captureHeldFunds(totalAmount)
+            activate Wallet
+            Wallet -> Hold: updateStatus(CAPTURED)
+            Wallet -> LedgerEntry: recordPaymentCapture(totalAmount)
+            Wallet --> PaymentService: fundsCaptured
+            deactivate Wallet
+            break Final status received
+            end
+
+        else Status confirmed failed
+            PaymentService -> Payment: updateState(FAILED)
+            PaymentService -> Wallet: releaseHeldFunds(totalAmount)
+            activate Wallet
+            Wallet -> Hold: updateStatus(RELEASED)
+            Wallet -> LedgerEntry: recordHoldRelease(totalAmount)
+            Wallet --> PaymentService: fundsReleased
+            deactivate Wallet
+            PaymentService -> Payment: updateState(REFUNDED)
+            break Final status received
+            end
+
+        else Still unknown
+            PaymentService -> PaymentService: keepPaymentUnknown()
+        end
+    end
+
+    opt No conclusive result after all retries
+        note over PaymentService, Payment
+          Payment remains UNKNOWN.
+          Wait for reconciliation.
+          No automatic refund is allowed.
+        end note
+    end
+end
+
+deactivate Payment
+deactivate PaymentService
+
+@enduml
