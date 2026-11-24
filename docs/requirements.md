@@ -244,6 +244,138 @@ As a finance team member, I want every wallet balance movement to be recorded in
 
 
 
+### 3.22 US-22: Payment Completion and Failure Notifications
+**Requirement:** FR-22  
+**Priority:** Must  
+
+**User Story:**  
+As a customer, I want to receive an SMS and a push notification when my payment is completed or fails so that I am immediately informed of the transaction outcome.
+
+**Acceptance Criteria:**  
+**AC-01: Notification on Payment Completion**  
+- Given a customer's payment transitions to the Completed state.  
+- When the payment outcome is finalized.  
+- Then the system sends both an SMS and a push notification containing the payment reference and completion details to the customer.  
+
+**AC-02: Notification on Payment Failure**  
+- Given a customer's payment fails.  
+- When the failure is recorded by the system.  
+- Then the system sends both an SMS and a push notification informing the customer of the failed payment and that held funds have been released.  
+---
+### 3.23 US-23: Notification Retry Mechanism
+**Requirement:** FR-23  
+**Priority:** Should  
+
+**User Story:**  
+As a system operator, I want failed notifications to be automatically retried up to three times before being marked as undelivered so that temporary provider issues do not cause missed customer alerts.
+
+**Acceptance Criteria:**  
+**AC-01: Successful Retry Within Limit**  
+- Given a notification fails to deliver on the initial attempt.  
+- When the system retries sending the notification within the 3-attempt limit and the provider responds successfully.  
+- Then the system marks the notification status as Delivered and stops further retries.  
+
+**AC-02: Exhausting Maximum Retries**  
+- Given a notification fails on the initial attempt and all 3 subsequent retry attempts.  
+- When the third retry fails.  
+- Then the system marks the notification status as Undelivered and stops further automatic retry attempts.  
+---
+### 3.24 US-24: Dynamic Fee and Limit Configuration
+**Requirement:** FR-24  
+**Priority:** Should  
+
+**User Story:**  
+As an administrator, I want to edit service fee and payment limit values dynamically so that business rules can be updated without redeploying the backend application.
+
+**Acceptance Criteria:**  
+**AC-01: Update Fee or Limit Without Redeployment**  
+- Given an authenticated administrator accesses the system configuration settings.  
+- When the administrator updates a valid service fee or daily payment limit value and saves the change.  
+- Then the system persists the new value and applies it immediately to subsequent transactions without requiring an application restart or redeployment.  
+
+**AC-02: Invalid Configuration Value**  
+- Given an administrator attempts to set a negative or invalid fee or limit value.  
+- When the administrator submits the update.  
+- Then the system rejects the change, retains the previous valid configuration, and returns a validation error.  
+---
+### 3.25 US-25: Comprehensive Audit Logging
+**Requirement:** FR-25  
+**Priority:** Must  
+
+**User Story:**  
+As a compliance auditor or finance team member, I want every money movement and administrative action to be recorded in an immutable audit log so that all critical operations are traceable and accountable.
+
+**Acceptance Criteria:**  
+**AC-01: Log Money Movements**  
+- Given any financial operation occurs (such as a top-up, fund hold, payment completion, commission payout, or refund).  
+- When the operation is processed.  
+- Then the system writes an audit log entry capturing the actor, timestamp, transaction reference, amount, and action details.  
+
+**AC-02: Log Administrative Actions**  
+- Given an administrator performs a configuration or management action (such as modifying fees, limits, or biller statuses).  
+- When the action is executed.  
+- Then the system records an audit log entry with the administrator's identity, timestamp, and before/after values.  
+---
+### 3.26 US-26: Daily Reconciliation Report Generation
+**Requirement:** FR-26  
+**Priority:** Should  
+
+**User Story:**  
+As a finance team member, I want the system to generate a daily reconciliation report from a biller's settlement file so that I can verify internal payment records against biller settlements and identify discrepancies.
+
+**Acceptance Criteria:**  
+**AC-01: Generate Reconciliation Report with Matches and Discrepancies**  
+- Given a valid daily settlement file is uploaded or received from a biller.  
+- When the system runs the daily reconciliation process.  
+- Then the system compares settlement records against internal payment records and produces a report summarizing matched transactions, missing records, and amount mismatches.  
+
+**AC-02: Invalid Settlement File Format**  
+- Given a malformed or unreadable settlement file is provided.  
+- When the reconciliation process is triggered.  
+- Then the system aborts the reconciliation for that file and logs a descriptive file parsing error.  
+---
+### 3.27 US-27: Completed Payment Refund Request and Approval
+**Requirement:** FR-27  
+**Priority:** Could  
+
+**User Story:**  
+As a customer, I want to request a refund for a completed payment so that a support employee can review and approve returning the funds to my wallet when eligible.
+
+**Acceptance Criteria:**  
+**AC-01: Submit Refund Request**  
+- Given a customer has a payment in the Completed state with no active refund request.  
+- When the customer submits a refund request with a valid reason.  
+- Then the system creates a pending refund record linked to the original payment without altering the original Completed payment state.  
+
+**AC-02: Support Employee Approves Refund**  
+- Given a pending refund request exists.  
+- When an authorized support employee approves the refund request.  
+- Then the system credits the refunded amount back to the customer's available wallet balance, records the corresponding ledger and audit entries, and marks the refund request as Approved.  
+
+**AC-03: Support Employee Rejects Refund**  
+- Given a pending refund request exists.  
+- When an authorized support employee rejects the refund request.  
+- Then the system marks the refund request as Rejected and leaves the customer's wallet balance unchanged.  
+---
+### 3.28 US-28: Daily Operational Totals Dashboard
+**Requirement:** FR-28  
+**Priority:** Could  
+
+**User Story:**  
+As an administrator, I want to view daily operational totals—including total payments, service fees earned, agent commissions paid, and failures per biller—so that I can monitor daily system performance and financial metrics.
+
+**Acceptance Criteria:**  
+**AC-01: View Daily Totals Summary**  
+- Given transactions have been processed on a selected date.  
+- When an authenticated administrator requests the daily totals report.  
+- Then the system displays the total completed payment volume, total service fees earned, total agent commissions paid, and the failure count broken down per biller for that day.  
+
+**AC-02: Date With No Transactions**  
+- Given no transactions occurred on a selected date.  
+- When an authenticated administrator requests the daily totals report.  
+- Then the system displays zero values for all totals and an empty failure breakdown without errors.
+
+
 ## 4. Questions, Ambiguities, and Decisions
 
 During the requirements analysis, several details were identified as unclear or insufficiently specified in the project brief. The following questions and proposed decisions are documented to establish a consistent understanding of the system.
