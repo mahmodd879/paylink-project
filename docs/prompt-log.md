@@ -231,3 +231,41 @@ Gave Claude Person 1's Domain Class Diagram and Payment State Diagram and asked 
 Claude added the `account_holder`, `topup`, and `commission` tables, renamed `refund` to `refund_request`, moved the idempotency key into the `payment` table, and aligned names with the domain class. The final diagram has 25 tables.
 
 **Verdict:** Fixed — I compared the table names and payment states with Person 1's diagrams and checked the rendered image. The ER diagram is now consistent with the Domain Class Diagram and the Payment State Diagram.
+
+---
+
+## 6. Requirements and User Stories, FR-22 to FR-28 (Member 4)
+
+**Date:** 2026-11-24
+**Author:** Member 4 - Mahmoud
+**Stage:** Requirements
+**Tool and Model:** Gemini
+
+**Task:**
+
+Draft and refine user stories with testable acceptance criteria for functional requirements FR-22 to FR-28 in `docs/requirements.md`.
+
+**Initial Prompt Summary:**
+
+Provided the team's Phase 1 summary and requested initial draft structures for seven user stories (`US-22` to `US-28`) covering notifications, retry limits, dynamic fees/limits, audit logging, daily reconciliation, refund requests, and daily operational totals.
+
+**Summary of Initial AI Answer:**
+
+The AI generated a preliminary outline but lacked the exact requirement wording and priority levels from the official project brief, requiring manual verification before drafting full acceptance criteria.
+
+**Issue Identified During Review:**
+
+During my review of the initial output against the project brief and Person 1's `requirements.md`, I identified several details that needed correction:
+- Ensuring `Completed` remains a final payment state when handling refund requests in `FR-27` (aligned with `Q-06` in `requirements.md`).
+- Explicitly specifying that held funds are released upon payment failure in `FR-22`.
+- Removing formatting artifacts and matching the exact `Given/When/Then` structure and MoSCoW priorities (`Must`, `Should`, `Could`) established in Section 5.
+
+**Improved Prompt Summary:**
+
+Supplied the exact functional requirements table (`FR-22` to `FR-28`) from the project brief along with the formatting conventions from `requirements.md` to generate clean Markdown drafts matching the team's template.
+
+**Summary of Improved AI Answer:**
+
+The AI check the clean drafts for `US-22` to `US-28` following the repository's template, which I then reviewed, adjusted for consistency with the team's decisions, and integrated into `docs/requirements.md`.
+
+**Verdict:** Fixed — manually verified every acceptance criterion against the project brief and Person 1's prioritization table before committing to `docs/requirements.md`.
