@@ -64,7 +64,7 @@ link BalanceBucket to LedgerEntryType--><!--MD5=[6a847ebf3f4695faba371d03e78bb22
 link LedgerEntryType to HoldStatus--><!--MD5=[fa268aab17d09aa9866a300503368491]
 link TopUpStatus to CommissionStatus--><!--MD5=[64938ab68565c6c756a695943aabcaa5]
 link CommissionStatus to BillerStatus--><!--MD5=[834b61103030d8cb4ad3a3d8f3c12fd7]
-link BillerStatus to RefundRequestStatus--><!--MD5=[fba896570806560db937c0af05fc42a9]
+link BillerStatus to RefundRequestStatus--><!--MD5=[98d6f3d6d56663c17b1f8b80ebbbbe10]
 @startuml
 
 title PayLink - Domain Class Diagram
@@ -349,7 +349,7 @@ PlantUML version 1.2020.02(Sun Mar 01 10:22:07 UTC 2020)
 (GPL source distribution)
 Java Runtime: OpenJDK Runtime Environment
 JVM: OpenJDK 64-Bit Server VM
-Java Version: 25.0.5+8-LTS
+Java Version: 25.0.5.1+2-LTS
 Operating System: Linux
 Default Encoding: UTF-8
 Language: en
