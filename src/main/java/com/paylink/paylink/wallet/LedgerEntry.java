@@ -2,34 +2,49 @@ package com.paylink.paylink.wallet;
 
 import jakarta.persistence.*;
 import java.math.BigDecimal;
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
 
 @Entity
-@Table(name = "ledger_entries")
+@Table(name = "ledger_entry")
 public class LedgerEntry {
 
     @Id
-    @Column(name = "entry_id")
+    @Column(name = "id", nullable = false, updatable = false)
     private UUID entryId;
 
-    @Column(nullable = false, precision = 19, scale = 2)
-    private BigDecimal amount;
+    @Column(name = "payment_id")
+    private UUID paymentId;
+
+    @Column(name = "hold_id")
+    private UUID holdId;
+
+    @Column(name = "topup_id")
+    private UUID topupId;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "balance_bucket", nullable = false)
-    private BalanceBucket balanceBucket;
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(name = "entry_type", nullable = false, length = 20)
     private LedgerEntryType type;
 
-    @Column(nullable = false)
-    private String reference;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "bucket", nullable = false, length = 10)
+    private BalanceBucket balanceBucket;
 
-    @Column(name = "created_at", nullable = false)
-    private Instant createdAt;
+    @Column(name = "amount", nullable = false, precision = 19, scale = 2)
+    private BigDecimal amount;
+
+    @Column(name = "created_by", nullable = false, length = 50)
+    private String createdBy;
+
+    @Column(name = "reason", nullable = false, length = 255)
+    private String reason;
+
+    @Column(name = "adjustment_of_entry_id")
+    private UUID adjustmentOfEntryId;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "wallet_id", nullable = false)
@@ -44,15 +59,26 @@ public class LedgerEntry {
             BigDecimal amount,
             BalanceBucket balanceBucket,
             LedgerEntryType type,
-            String reference,
-            Instant createdAt
+            UUID paymentId,
+            UUID holdId,
+            UUID topupId,
+            String createdBy,
+            String reason,
+            UUID adjustmentOfEntryId,
+            LocalDateTime createdAt
     ) {
         this.entryId = Objects.requireNonNull(entryId);
         this.amount = Objects.requireNonNull(amount);
         this.balanceBucket = Objects.requireNonNull(balanceBucket);
         this.type = Objects.requireNonNull(type);
-        this.reference = Objects.requireNonNull(reference);
+        this.createdBy = Objects.requireNonNull(createdBy);
+        this.reason = Objects.requireNonNull(reason);
         this.createdAt = Objects.requireNonNull(createdAt);
+
+        this.paymentId = paymentId;
+        this.holdId = holdId;
+        this.topupId = topupId;
+        this.adjustmentOfEntryId = adjustmentOfEntryId;
 
         if (amount.signum() == 0) {
             throw new IllegalArgumentException(
@@ -60,9 +86,28 @@ public class LedgerEntry {
             );
         }
 
-        if (reference.isBlank()) {
+        if (amount.scale() > 2 || amount.precision() > 19) {
             throw new IllegalArgumentException(
-                    "Reference cannot be blank"
+                    "Amount must fit NUMERIC(19,2)"
+            );
+        }
+
+        if (createdBy.isBlank() || createdBy.length() > 50) {
+            throw new IllegalArgumentException(
+                    "Invalid createdBy value"
+            );
+        }
+
+        if (reason.isBlank() || reason.length() > 255) {
+            throw new IllegalArgumentException(
+                    "Invalid reason"
+            );
+        }
+
+        if (type == LedgerEntryType.ADJUSTMENT
+                && adjustmentOfEntryId == null) {
+            throw new IllegalArgumentException(
+                    "An adjustment must reference the original entry"
             );
         }
     }
@@ -83,11 +128,31 @@ public class LedgerEntry {
         return type;
     }
 
-    public String getReference() {
-        return reference;
+    public UUID getPaymentId() {
+        return paymentId;
     }
 
-    public Instant getCreatedAt() {
+    public UUID getHoldId() {
+        return holdId;
+    }
+
+    public UUID getTopupId() {
+        return topupId;
+    }
+
+    public String getCreatedBy() {
+        return createdBy;
+    }
+
+    public String getReason() {
+        return reason;
+    }
+
+    public UUID getAdjustmentOfEntryId() {
+        return adjustmentOfEntryId;
+    }
+
+    public LocalDateTime getCreatedAt() {
         return createdAt;
     }
 

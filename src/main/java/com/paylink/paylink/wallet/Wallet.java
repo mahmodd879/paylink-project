@@ -2,21 +2,35 @@ package com.paylink.paylink.wallet;
 
 import jakarta.persistence.*;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "wallets")
+@Table(name = "wallet")
 public class Wallet {
 
     @Id
-    @Column(name = "wallet_id", nullable = false)
+    @Column(name = "id", nullable = false)
     private UUID walletId;
 
-    @Column(nullable = false, length = 3)
+    @Column(name = "account_holder_id", nullable = false)
+    private UUID accountHolderId;
+
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(name = "currency", nullable = false, length = 3)
     private String currency;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
 
     @OneToMany(
             mappedBy = "wallet",
@@ -29,16 +43,19 @@ public class Wallet {
         // Required by JPA
     }
 
-    public Wallet(UUID walletId, String currency) {
+    public Wallet(UUID walletId, UUID accountHolderId, String currency) {
         this.walletId = Objects.requireNonNull(walletId);
+        this.accountHolderId = Objects.requireNonNull(accountHolderId);
 
-        if (currency == null || currency.isBlank()) {
+        if (currency == null || currency.isBlank() || currency.length() != 3) {
             throw new IllegalArgumentException(
-                    "Currency cannot be empty"
+                    "Currency must contain exactly 3 characters"
             );
         }
 
         this.currency = currency;
+        this.version = 0;
+        this.createdAt = LocalDateTime.now();
     }
 
     public void recordEntry(LedgerEntry entry) {
@@ -69,9 +86,7 @@ public class Wallet {
 
     private BigDecimal calculateBalance(BalanceBucket bucket) {
         return ledgerEntries.stream()
-                .filter(entry ->
-                        entry.getBalanceBucket() == bucket
-                )
+                .filter(entry -> entry.getBalanceBucket() == bucket)
                 .map(LedgerEntry::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
@@ -80,7 +95,19 @@ public class Wallet {
         return walletId;
     }
 
+    public UUID getAccountHolderId() {
+        return accountHolderId;
+    }
+
     public String getCurrency() {
         return currency;
+    }
+
+    public long getVersion() {
+        return version;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
     }
 }

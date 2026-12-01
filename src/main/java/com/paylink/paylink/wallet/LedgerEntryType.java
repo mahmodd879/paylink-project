@@ -7,5 +7,6 @@ public enum LedgerEntryType {
     HOLD_RELEASE,
     REFUND,
     COMMISSION,
+    FEE_INCOME,
     ADJUSTMENT
 }
