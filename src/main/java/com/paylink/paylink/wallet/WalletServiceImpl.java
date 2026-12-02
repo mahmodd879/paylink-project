@@ -1,10 +1,17 @@
+
 package com.paylink.paylink.wallet;
+
+import com.paylink.paylink.audit.AuditActorType;
+import com.paylink.paylink.audit.AuditLog;
+import com.paylink.paylink.audit.AuditLogRepository;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -13,27 +20,38 @@ public class WalletServiceImpl implements WalletService {
     private final WalletRepository walletRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
     private final HoldRepository holdRepository;
+    private final TopUpRepository topUpRepository;
+    private final AuditLogRepository auditLogRepository;
 
     public WalletServiceImpl(
             WalletRepository walletRepository,
             LedgerEntryRepository ledgerEntryRepository,
-            HoldRepository holdRepository
+            HoldRepository holdRepository,
+            TopUpRepository topUpRepository,
+            AuditLogRepository auditLogRepository
     ) {
         this.walletRepository = walletRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
         this.holdRepository = holdRepository;
+        this.topUpRepository = topUpRepository;
+        this.auditLogRepository = auditLogRepository;
     }
 
     @Override
     @Transactional
-    public UUID hold(UUID walletId, BigDecimal amount, UUID paymentId) {
-        if (amount == null || amount.signum() <= 0) {
+    public UUID hold(
+            UUID walletId,
+            BigDecimal amount,
+            UUID paymentId
+    ) {
+        validatePositiveAmount(amount);
+
+        if (paymentId == null) {
             throw new IllegalArgumentException(
-                    "Hold amount must be positive"
+                    "Payment ID cannot be null"
             );
         }
 
-        // Lock first: concurrent holds on this wallet now run one by one.
         Wallet wallet = walletRepository.findByIdForUpdate(walletId)
                 .orElseThrow(() -> walletNotFound(walletId));
 
@@ -53,26 +71,38 @@ public class WalletServiceImpl implements WalletService {
             );
         }
 
-        Hold hold = new Hold(UUID.randomUUID(), wallet, paymentId, amount);
+        Hold hold = new Hold(
+                UUID.randomUUID(),
+                wallet,
+                paymentId,
+                amount
+        );
+
         holdRepository.save(hold);
 
-        String reason = "Funds held for payment " + paymentId;
+        String reason =
+                "Funds held for payment " + paymentId;
 
         saveEntry(
                 wallet,
-                hold.getAmount().negate(),
+                amount.negate(),
                 BalanceBucket.AVAILABLE,
                 LedgerEntryType.HOLD,
                 hold,
-                reason
+                null,
+                reason,
+                "WALLET_HOLD_CREATED"
         );
+
         saveEntry(
                 wallet,
-                hold.getAmount(),
+                amount,
                 BalanceBucket.HELD,
                 LedgerEntryType.HOLD,
                 hold,
-                reason
+                null,
+                reason,
+                "WALLET_HOLD_CREATED"
         );
 
         return hold.getHoldId();
@@ -81,8 +111,7 @@ public class WalletServiceImpl implements WalletService {
     @Override
     @Transactional
     public void release(UUID holdId) {
-        // Lock the hold row first so two releases of the same hold
-        // cannot both see it as ACTIVE.
+
         Hold hold = holdRepository.findByIdForUpdate(holdId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Hold not found: " + holdId
@@ -93,11 +122,10 @@ public class WalletServiceImpl implements WalletService {
         Wallet wallet = walletRepository.findByIdForUpdate(walletId)
                 .orElseThrow(() -> walletNotFound(walletId));
 
-        // Throws IllegalStateException if the hold is not ACTIVE,
-        // before any ledger entry is written.
         hold.release();
 
-        String reason = "Funds released for payment " + hold.getPaymentId();
+        String reason =
+                "Funds released for payment " + hold.getPaymentId();
 
         saveEntry(
                 wallet,
@@ -105,21 +133,27 @@ public class WalletServiceImpl implements WalletService {
                 BalanceBucket.AVAILABLE,
                 LedgerEntryType.HOLD_RELEASE,
                 hold,
-                reason
+                null,
+                reason,
+                "WALLET_HOLD_RELEASED"
         );
+
         saveEntry(
                 wallet,
                 hold.getAmount().negate(),
                 BalanceBucket.HELD,
                 LedgerEntryType.HOLD_RELEASE,
                 hold,
-                reason
+                null,
+                reason,
+                "WALLET_HOLD_RELEASED"
         );
     }
 
     @Override
     @Transactional
     public void capture(UUID holdId) {
+
         Hold hold = holdRepository.findByIdForUpdate(holdId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Hold not found: " + holdId
@@ -130,24 +164,24 @@ public class WalletServiceImpl implements WalletService {
         Wallet wallet = walletRepository.findByIdForUpdate(walletId)
                 .orElseThrow(() -> walletNotFound(walletId));
 
-        // Throws IllegalStateException if the hold is not ACTIVE,
-        // before any ledger entry is written.
         hold.capture();
 
-        // The held money leaves the wallet for good: one HELD entry,
-        // nothing goes back to AVAILABLE.
         saveEntry(
                 wallet,
                 hold.getAmount().negate(),
                 BalanceBucket.HELD,
                 LedgerEntryType.PAYMENT,
                 hold,
-                "Funds captured for payment " + hold.getPaymentId()
+                null,
+                "Funds captured for payment " + hold.getPaymentId(),
+                "WALLET_PAYMENT_CAPTURED"
         );
     }
+
     @Override
     @Transactional(readOnly = true)
     public WalletBalances getBalances(UUID walletId) {
+
         Wallet wallet = walletRepository.findById(walletId)
                 .orElseThrow(() -> walletNotFound(walletId));
 
@@ -159,18 +193,101 @@ public class WalletServiceImpl implements WalletService {
     }
 
     @Override
+    @Transactional
     public void credit(
             UUID walletId,
             BigDecimal amount,
             String reason,
-            String reference
+            UUID topUpId
     ) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        validatePositiveAmount(amount);
+
+        if (walletId == null) {
+            throw new IllegalArgumentException(
+                    "Wallet ID cannot be null"
+            );
+        }
+
+        if (topUpId == null) {
+            throw new IllegalArgumentException(
+                    "Top-up ID cannot be null"
+            );
+        }
+
+        if (reason == null
+                || reason.isBlank()
+                || reason.length() > 255) {
+            throw new IllegalArgumentException(
+                    "Invalid credit reason"
+            );
+        }
+
+        Wallet wallet = walletRepository.findByIdForUpdate(walletId)
+                .orElseThrow(() -> walletNotFound(walletId));
+
+        TopUp topUp = topUpRepository.findById(topUpId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Top-up not found: " + topUpId
+                ));
+
+        if (!topUp.getWallet().getWalletId().equals(walletId)) {
+            throw new IllegalArgumentException(
+                    "Top-up does not belong to this wallet"
+            );
+        }
+
+        if (topUp.getStatus() != TopUpStatus.SUCCESSFUL) {
+            throw new IllegalStateException(
+                    "Only successful top-ups can credit a wallet"
+            );
+        }
+
+        if (topUp.getAmount().compareTo(amount) != 0) {
+            throw new IllegalArgumentException(
+                    "Credit amount does not match top-up amount"
+            );
+        }
+
+        if (ledgerEntryRepository.existsByTopupId(topUpId)) {
+            throw new IllegalStateException(
+                    "Top-up has already been credited: " + topUpId
+            );
+        }
+
+        saveEntry(
+                wallet,
+                amount,
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.TOP_UP,
+                null,
+                topUpId,
+                reason,
+                "WALLET_TOP_UP_CREDITED"
+        );
     }
 
-    private BigDecimal sumBucket(UUID walletId, BalanceBucket bucket) {
-        BigDecimal sum = ledgerEntryRepository
-                .sumAmountByWalletAndBucket(walletId, bucket);
+    private void validatePositiveAmount(BigDecimal amount) {
+
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException(
+                    "Amount must be positive"
+            );
+        }
+
+        if (amount.scale() > 2 || amount.precision() > 19) {
+            throw new IllegalArgumentException(
+                    "Amount must fit NUMERIC(19,2)"
+            );
+        }
+    }
+
+    private BigDecimal sumBucket(
+            UUID walletId,
+            BalanceBucket bucket
+    ) {
+        BigDecimal sum =
+                ledgerEntryRepository
+                        .sumAmountByWalletAndBucket(walletId, bucket);
 
         return sum == null
                 ? BigDecimal.ZERO.setScale(2)
@@ -189,16 +306,24 @@ public class WalletServiceImpl implements WalletService {
             BalanceBucket bucket,
             LedgerEntryType type,
             Hold hold,
-            String reason
+            UUID topUpId,
+            String reason,
+            String auditAction
     ) {
+        UUID paymentId =
+                hold == null ? null : hold.getPaymentId();
+
+        UUID holdId =
+                hold == null ? null : hold.getHoldId();
+
         LedgerEntry entry = new LedgerEntry(
                 UUID.randomUUID(),
                 amount,
                 bucket,
                 type,
-                hold.getPaymentId(),
-                hold.getHoldId(),
-                null,
+                paymentId,
+                holdId,
+                topUpId,
                 "SYSTEM",
                 reason,
                 null,
@@ -206,6 +331,73 @@ public class WalletServiceImpl implements WalletService {
         );
 
         entry.assignWallet(wallet);
-        ledgerEntryRepository.save(entry);
+
+        // Save the ledger record first because the audit record
+        // references it through a foreign key.
+        ledgerEntryRepository.saveAndFlush(entry);
+
+        saveAudit(entry, wallet, hold, topUpId, auditAction, reason);
+    }
+
+    private void saveAudit(
+            LedgerEntry entry,
+            Wallet wallet,
+            Hold hold,
+            UUID topUpId,
+            String action,
+            String reason
+    ) {
+        Map<String, Object> details = new LinkedHashMap<>();
+
+        details.put(
+                "walletId",
+                wallet.getWalletId().toString()
+        );
+
+        details.put(
+                "ledgerEntryType",
+                entry.getType().name()
+        );
+
+        details.put(
+                "balanceBucket",
+                entry.getBalanceBucket().name()
+        );
+
+        details.put(
+                "amount",
+                entry.getAmount().toPlainString()
+        );
+
+        if (hold != null) {
+            details.put(
+                    "holdId",
+                    hold.getHoldId().toString()
+            );
+
+            details.put(
+                    "paymentId",
+                    hold.getPaymentId().toString()
+            );
+        }
+
+        if (topUpId != null) {
+            details.put("topUpId", topUpId.toString());
+        }
+
+        AuditLog auditLog = new AuditLog(
+                UUID.randomUUID(),
+                AuditActorType.SYSTEM,
+                "SYSTEM",
+                action,
+                "LEDGER_ENTRY",
+                entry.getEntryId().toString(),
+                entry,
+                reason,
+                details
+        );
+
+        // Any failure here must roll back the financial operation.
+        auditLogRepository.saveAndFlush(auditLog);
     }
 }

@@ -25,4 +25,6 @@ public interface LedgerEntryRepository
             @Param("walletId") UUID walletId,
             @Param("bucket") BalanceBucket bucket
     );
+
+    boolean existsByTopupId(UUID topupId);
 }

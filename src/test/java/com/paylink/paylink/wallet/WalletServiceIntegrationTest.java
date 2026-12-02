@@ -8,6 +8,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.transaction.annotation.Transactional;
+import com.paylink.paylink.wallet.TopUpMethod;
+import com.paylink.paylink.wallet.TopUpStatus;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -36,13 +38,14 @@ class WalletServiceIntegrationTest {
     private EntityManager entityManager;
 
     private Wallet wallet;
+    private UUID customerId;
 
     @BeforeEach
     void setUp() {
-        UUID accountHolderId = UUID.randomUUID();
+        customerId = UUID.randomUUID();
 
         AccountHolder accountHolder = new AccountHolder(
-                accountHolderId,
+                customerId,
                 HolderType.CUSTOMER,
                 "Test Customer",
                 "010" + UUID.randomUUID()
@@ -52,10 +55,31 @@ class WalletServiceIntegrationTest {
         );
 
         entityManager.persist(accountHolder);
+        entityManager.flush();
+
+        // Create the Customer row required by the top-up foreign key.
+        entityManager.createNativeQuery("""
+            INSERT INTO customer (
+                account_holder_id,
+                email,
+                password_hash,
+                verification_level
+            )
+            VALUES (
+                :customerId,
+                :email,
+                :passwordHash,
+                'BASIC'
+            )
+            """)
+                .setParameter("customerId", customerId)
+                .setParameter("email", "test-" + customerId + "@example.com")
+                .setParameter("passwordHash", "test-password-hash")
+                .executeUpdate();
 
         wallet = new Wallet(
                 UUID.randomUUID(),
-                accountHolderId,
+                customerId,
                 "EGP"
         );
 
@@ -711,6 +735,559 @@ class WalletServiceIntegrationTest {
         );
     }
 
+
+    @Test
+    void credit_shouldIncreaseAvailableBalanceAndPersistCorrectLedgerEntry() {
+
+        BigDecimal amount = new BigDecimal("50.00");
+        String reason = "Successful card top-up";
+
+        UUID topUpId = createTopUp(amount, TopUpStatus.SUCCESSFUL);
+
+        walletService.credit(
+                wallet.getWalletId(),
+                amount,
+                reason,
+                topUpId
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        WalletBalances balances =
+                walletService.getBalances(wallet.getWalletId());
+
+        assertEquals(
+                0,
+                amount.compareTo(balances.availableBalance())
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(balances.heldBalance())
+        );
+
+        List<LedgerEntry> entries =
+                ledgerEntryRepository
+                        .findByWallet_WalletIdOrderByCreatedAtAsc(
+                                wallet.getWalletId()
+                        );
+
+        List<LedgerEntry> topUpEntries = entries.stream()
+                .filter(entry -> topUpId.equals(entry.getTopupId()))
+                .toList();
+
+        assertEquals(1, topUpEntries.size());
+
+        LedgerEntry entry = topUpEntries.get(0);
+
+        assertEquals(LedgerEntryType.TOP_UP, entry.getType());
+        assertEquals(BalanceBucket.AVAILABLE, entry.getBalanceBucket());
+
+        assertEquals(
+                0,
+                amount.compareTo(entry.getAmount())
+        );
+
+        assertEquals(reason, entry.getReason());
+        assertEquals("SYSTEM", entry.getCreatedBy());
+        assertNull(entry.getPaymentId());
+        assertNull(entry.getHoldId());
+        assertNull(entry.getAdjustmentOfEntryId());
+    }
+
+
+    @Test
+    void credit_shouldLeaveHeldBalanceUnchanged() {
+
+        createLedgerEntry(
+                new BigDecimal("20.00"),
+                BalanceBucket.HELD,
+                LedgerEntryType.HOLD,
+                null
+        );
+
+        BigDecimal topUpAmount = new BigDecimal("50.00");
+
+        UUID topUpId = createTopUp(
+                topUpAmount,
+                TopUpStatus.SUCCESSFUL
+        );
+
+        entityManager.flush();
+
+        walletService.credit(
+                wallet.getWalletId(),
+                topUpAmount,
+                "Top-up test",
+                topUpId
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        WalletBalances balances =
+                walletService.getBalances(wallet.getWalletId());
+
+        assertEquals(
+                0,
+                new BigDecimal("50.00")
+                        .compareTo(balances.availableBalance())
+        );
+
+        assertEquals(
+                0,
+                new BigDecimal("20.00")
+                        .compareTo(balances.heldBalance())
+        );
+    }
+
+
+    @Test
+    void credit_shouldRejectNullAmount() {
+
+        UUID topUpId = createTopUp(
+                new BigDecimal("50.00"),
+                TopUpStatus.SUCCESSFUL
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        null,
+                        "Test top-up",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+
+    @Test
+    void credit_shouldRejectZeroAmount() {
+
+        UUID topUpId = createTopUp(
+                new BigDecimal("50.00"),
+                TopUpStatus.SUCCESSFUL
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        BigDecimal.ZERO,
+                        "Test top-up",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+
+    @Test
+    void credit_shouldRejectNegativeAmount() {
+
+        UUID topUpId = createTopUp(
+                new BigDecimal("50.00"),
+                TopUpStatus.SUCCESSFUL
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        new BigDecimal("-10.00"),
+                        "Test top-up",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+
+    @Test
+    void credit_shouldRejectAmountWithMoreThanTwoDecimalPlaces() {
+
+        UUID topUpId = createTopUp(
+                new BigDecimal("50.00"),
+                TopUpStatus.SUCCESSFUL
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        new BigDecimal("10.001"),
+                        "Test top-up",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+
+    @Test
+    void credit_shouldRejectAmountBeyondNumericPrecision() {
+
+        UUID topUpId = createTopUp(
+                new BigDecimal("50.00"),
+                TopUpStatus.SUCCESSFUL
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        new BigDecimal("100000000000000000.00"),
+                        "Test top-up",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+
+    @Test
+    void credit_shouldRejectNullReason() {
+
+        BigDecimal amount = new BigDecimal("50.00");
+
+        UUID topUpId = createTopUp(
+                amount,
+                TopUpStatus.SUCCESSFUL
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        amount,
+                        null,
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+
+    @Test
+    void credit_shouldRejectBlankReason() {
+
+        BigDecimal amount = new BigDecimal("50.00");
+
+        UUID topUpId = createTopUp(
+                amount,
+                TopUpStatus.SUCCESSFUL
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        amount,
+                        "   ",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+
+    @Test
+    void credit_shouldRejectReasonLongerThan255Characters() {
+
+        BigDecimal amount = new BigDecimal("50.00");
+
+        UUID topUpId = createTopUp(
+                amount,
+                TopUpStatus.SUCCESSFUL
+        );
+
+        String longReason = "A".repeat(256);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        amount,
+                        longReason,
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+
+    @Test
+    void credit_shouldRejectNullTopUpId() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        new BigDecimal("50.00"),
+                        "Test top-up",
+                        null
+                )
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(
+                        walletService.getBalances(wallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+    }
+
+
+    @Test
+    void credit_shouldRejectUnknownWallet() {
+
+        BigDecimal amount = new BigDecimal("50.00");
+
+        UUID topUpId = createTopUp(
+                amount,
+                TopUpStatus.SUCCESSFUL
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        UUID.randomUUID(),
+                        amount,
+                        "Test top-up",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(
+                        walletService.getBalances(wallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+    }
+
+
+    @Test
+    void credit_shouldRejectUnknownTopUp() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        new BigDecimal("50.00"),
+                        "Test top-up",
+                        UUID.randomUUID()
+                )
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(
+                        walletService.getBalances(wallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+    }
+
+
+    @Test
+    void credit_shouldRejectPendingTopUp() {
+
+        BigDecimal amount = new BigDecimal("50.00");
+
+        UUID topUpId = createTopUp(
+                amount,
+                TopUpStatus.PENDING
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        amount,
+                        "Pending top-up",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+
+    @Test
+    void credit_shouldRejectFailedTopUp() {
+
+        BigDecimal amount = new BigDecimal("50.00");
+
+        UUID topUpId = createTopUp(
+                amount,
+                TopUpStatus.FAILED
+        );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        amount,
+                        "Failed top-up",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+    @Test
+    void credit_shouldRejectTopUpOwnedByDifferentWallet() {
+
+        BigDecimal amount = new BigDecimal("50.00");
+
+        UUID topUpId = createTopUp(
+                amount,
+                TopUpStatus.SUCCESSFUL
+        );
+
+        UUID otherAccountHolderId = UUID.randomUUID();
+
+        AccountHolder otherHolder = new AccountHolder(
+                otherAccountHolderId,
+                HolderType.CUSTOMER,
+                "Other Test Customer",
+                "011" + UUID.randomUUID()
+                        .toString()
+                        .replace("-", "")
+                        .substring(0, 8)
+        );
+
+        entityManager.persist(otherHolder);
+
+        Wallet otherWallet = new Wallet(
+                UUID.randomUUID(),
+                otherAccountHolderId,
+                "EGP"
+        );
+
+        walletRepository.saveAndFlush(otherWallet);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        otherWallet.getWalletId(),
+                        amount,
+                        "Wrong wallet",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(
+                        walletService.getBalances(wallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(
+                        walletService.getBalances(otherWallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+    }
+
+
+    @Test
+    void credit_shouldRejectAmountDifferentFromTopUpAmount() {
+
+        UUID topUpId = createTopUp(
+                new BigDecimal("100.00"),
+                TopUpStatus.SUCCESSFUL
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        new BigDecimal("50.00"),
+                        "Incorrect amount",
+                        topUpId
+                )
+        );
+
+        assertFalse(ledgerEntryRepository.existsByTopupId(topUpId));
+    }
+
+
+    @Test
+    void credit_shouldRejectDuplicateTopUpCredit() {
+
+        BigDecimal amount = new BigDecimal("50.00");
+
+        UUID topUpId = createTopUp(
+                amount,
+                TopUpStatus.SUCCESSFUL
+        );
+
+        walletService.credit(
+                wallet.getWalletId(),
+                amount,
+                "Successful top-up",
+                topUpId
+        );
+
+        entityManager.flush();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> walletService.credit(
+                        wallet.getWalletId(),
+                        amount,
+                        "Duplicate top-up",
+                        topUpId
+                )
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        WalletBalances balances =
+                walletService.getBalances(wallet.getWalletId());
+
+        assertEquals(
+                0,
+                amount.compareTo(balances.availableBalance())
+        );
+
+        assertEquals(
+                1,
+                ledgerEntryRepository
+                        .findByWallet_WalletIdOrderByCreatedAtAsc(
+                                wallet.getWalletId()
+                        )
+                        .stream()
+                        .filter(entry -> topUpId.equals(entry.getTopupId()))
+                        .count()
+        );
+    }
+
     private void createLedgerEntry(
             BigDecimal amount,
             BalanceBucket bucket,
@@ -734,5 +1311,32 @@ class WalletServiceIntegrationTest {
         entry.assignWallet(wallet);
 
         ledgerEntryRepository.save(entry);
+    }
+
+    private UUID createTopUp(
+            BigDecimal amount,
+            TopUpStatus status
+    ) {
+        UUID topUpId = UUID.randomUUID();
+
+        TopUp topUp = new TopUp(
+                topUpId,
+                wallet,
+                customerId,
+                null,
+                amount,
+                TopUpMethod.SIMULATED_CARD
+        );
+
+        if (status == TopUpStatus.SUCCESSFUL) {
+            topUp.markSuccessful();
+        } else if (status == TopUpStatus.FAILED) {
+            topUp.markFailed();
+        }
+
+        entityManager.persist(topUp);
+        entityManager.flush();
+
+        return topUpId;
     }
 }

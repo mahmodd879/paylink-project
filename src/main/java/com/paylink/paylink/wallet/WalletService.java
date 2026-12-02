@@ -21,6 +21,6 @@ public interface WalletService {
             UUID walletId,
             BigDecimal amount,
             String reason,
-            String reference
+            UUID topUpId
     );
 }
