@@ -118,10 +118,33 @@ public class WalletServiceImpl implements WalletService {
     }
 
     @Override
+    @Transactional
     public void capture(UUID holdId) {
-        throw new UnsupportedOperationException("Not implemented yet");
-    }
+        Hold hold = holdRepository.findByIdForUpdate(holdId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Hold not found: " + holdId
+                ));
 
+        UUID walletId = hold.getWallet().getWalletId();
+
+        Wallet wallet = walletRepository.findByIdForUpdate(walletId)
+                .orElseThrow(() -> walletNotFound(walletId));
+
+        // Throws IllegalStateException if the hold is not ACTIVE,
+        // before any ledger entry is written.
+        hold.capture();
+
+        // The held money leaves the wallet for good: one HELD entry,
+        // nothing goes back to AVAILABLE.
+        saveEntry(
+                wallet,
+                hold.getAmount().negate(),
+                BalanceBucket.HELD,
+                LedgerEntryType.PAYMENT,
+                hold,
+                "Funds captured for payment " + hold.getPaymentId()
+        );
+    }
     @Override
     @Transactional(readOnly = true)
     public WalletBalances getBalances(UUID walletId) {
