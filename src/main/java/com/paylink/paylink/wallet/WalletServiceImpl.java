@@ -56,27 +56,65 @@ public class WalletServiceImpl implements WalletService {
         Hold hold = new Hold(UUID.randomUUID(), wallet, paymentId, amount);
         holdRepository.save(hold);
 
-        saveHoldEntry(
+        String reason = "Funds held for payment " + paymentId;
+
+        saveEntry(
                 wallet,
                 hold.getAmount().negate(),
                 BalanceBucket.AVAILABLE,
-                paymentId,
-                hold.getHoldId()
+                LedgerEntryType.HOLD,
+                hold,
+                reason
         );
-        saveHoldEntry(
+        saveEntry(
                 wallet,
                 hold.getAmount(),
                 BalanceBucket.HELD,
-                paymentId,
-                hold.getHoldId()
+                LedgerEntryType.HOLD,
+                hold,
+                reason
         );
 
         return hold.getHoldId();
     }
 
     @Override
+    @Transactional
     public void release(UUID holdId) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        // Lock the hold row first so two releases of the same hold
+        // cannot both see it as ACTIVE.
+        Hold hold = holdRepository.findByIdForUpdate(holdId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Hold not found: " + holdId
+                ));
+
+        UUID walletId = hold.getWallet().getWalletId();
+
+        Wallet wallet = walletRepository.findByIdForUpdate(walletId)
+                .orElseThrow(() -> walletNotFound(walletId));
+
+        // Throws IllegalStateException if the hold is not ACTIVE,
+        // before any ledger entry is written.
+        hold.release();
+
+        String reason = "Funds released for payment " + hold.getPaymentId();
+
+        saveEntry(
+                wallet,
+                hold.getAmount(),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.HOLD_RELEASE,
+                hold,
+                reason
+        );
+        saveEntry(
+                wallet,
+                hold.getAmount().negate(),
+                BalanceBucket.HELD,
+                LedgerEntryType.HOLD_RELEASE,
+                hold,
+                reason
+        );
     }
 
     @Override
@@ -115,28 +153,31 @@ public class WalletServiceImpl implements WalletService {
                 ? BigDecimal.ZERO.setScale(2)
                 : sum;
     }
+
     private IllegalArgumentException walletNotFound(UUID walletId) {
         return new IllegalArgumentException(
                 "Wallet not found: " + walletId
         );
     }
-    private void saveHoldEntry(
+
+    private void saveEntry(
             Wallet wallet,
             BigDecimal amount,
             BalanceBucket bucket,
-            UUID paymentId,
-            UUID holdId
+            LedgerEntryType type,
+            Hold hold,
+            String reason
     ) {
         LedgerEntry entry = new LedgerEntry(
                 UUID.randomUUID(),
                 amount,
                 bucket,
-                LedgerEntryType.HOLD,
-                paymentId,
-                holdId,
+                type,
+                hold.getPaymentId(),
+                hold.getHoldId(),
                 null,
                 "SYSTEM",
-                "Funds held for payment " + paymentId,
+                reason,
                 null,
                 LocalDateTime.now()
         );
