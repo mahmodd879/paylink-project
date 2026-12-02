@@ -442,6 +442,226 @@ class WalletServiceIntegrationTest {
     }
 
     @Test
+    void capture_shouldRemoveHeldAmountWithoutReturningIt() {
+
+        createLedgerEntry(
+                new BigDecimal("100.00"),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.TOP_UP,
+                null
+        );
+
+        entityManager.flush();
+
+        UUID holdId = walletService.hold(
+                wallet.getWalletId(),
+                new BigDecimal("30.00"),
+                UUID.randomUUID()
+        );
+
+        entityManager.flush();
+
+        walletService.capture(holdId);
+
+        entityManager.flush();
+        entityManager.clear();
+
+        Hold hold = holdRepository.findById(holdId).orElseThrow();
+
+        assertEquals(HoldStatus.CAPTURED, hold.getStatus());
+        assertNotNull(hold.getResolvedAt());
+
+        WalletBalances balances =
+                walletService.getBalances(wallet.getWalletId());
+
+        // The 30.00 is spent: it does not come back to AVAILABLE.
+        assertEquals(
+                0,
+                new BigDecimal("70.00")
+                        .compareTo(balances.availableBalance())
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(balances.heldBalance())
+        );
+
+        List<LedgerEntry> captureEntries =
+                ledgerEntryRepository
+                        .findByWallet_WalletIdOrderByCreatedAtAsc(
+                                wallet.getWalletId()
+                        )
+                        .stream()
+                        .filter(entry -> holdId.equals(entry.getHoldId())
+                                && entry.getType()
+                                == LedgerEntryType.PAYMENT)
+                        .toList();
+
+        assertEquals(1, captureEntries.size());
+
+        LedgerEntry captureEntry = captureEntries.get(0);
+
+        assertEquals(
+                BalanceBucket.HELD,
+                captureEntry.getBalanceBucket()
+        );
+
+        assertEquals(
+                0,
+                new BigDecimal("-30.00")
+                        .compareTo(captureEntry.getAmount())
+        );
+    }
+
+    @Test
+    void capture_shouldRejectAnAlreadyCapturedHold() {
+
+        createLedgerEntry(
+                new BigDecimal("100.00"),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.TOP_UP,
+                null
+        );
+
+        entityManager.flush();
+
+        UUID holdId = walletService.hold(
+                wallet.getWalletId(),
+                new BigDecimal("30.00"),
+                UUID.randomUUID()
+        );
+
+        entityManager.flush();
+
+        walletService.capture(holdId);
+
+        entityManager.flush();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> walletService.capture(holdId)
+        );
+
+        entityManager.flush();
+
+        WalletBalances balances =
+                walletService.getBalances(wallet.getWalletId());
+
+        assertEquals(
+                0,
+                new BigDecimal("70.00")
+                        .compareTo(balances.availableBalance())
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(balances.heldBalance())
+        );
+    }
+
+    @Test
+    void capture_shouldRejectAReleasedHold() {
+
+        createLedgerEntry(
+                new BigDecimal("100.00"),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.TOP_UP,
+                null
+        );
+
+        entityManager.flush();
+
+        UUID holdId = walletService.hold(
+                wallet.getWalletId(),
+                new BigDecimal("30.00"),
+                UUID.randomUUID()
+        );
+
+        entityManager.flush();
+
+        walletService.release(holdId);
+
+        entityManager.flush();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> walletService.capture(holdId)
+        );
+
+        entityManager.flush();
+
+        WalletBalances balances =
+                walletService.getBalances(wallet.getWalletId());
+
+        assertEquals(
+                0,
+                new BigDecimal("100.00")
+                        .compareTo(balances.availableBalance())
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(balances.heldBalance())
+        );
+    }
+
+    @Test
+    void release_shouldRejectACapturedHold() {
+
+        createLedgerEntry(
+                new BigDecimal("100.00"),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.TOP_UP,
+                null
+        );
+
+        entityManager.flush();
+
+        UUID holdId = walletService.hold(
+                wallet.getWalletId(),
+                new BigDecimal("30.00"),
+                UUID.randomUUID()
+        );
+
+        entityManager.flush();
+
+        walletService.capture(holdId);
+
+        entityManager.flush();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> walletService.release(holdId)
+        );
+
+        entityManager.flush();
+
+        // A captured payment must never be refunded by a release.
+        WalletBalances balances =
+                walletService.getBalances(wallet.getWalletId());
+
+        assertEquals(
+                0,
+                new BigDecimal("70.00")
+                        .compareTo(balances.availableBalance())
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(balances.heldBalance())
+        );
+    }
+
+    @Test
+    void capture_shouldRejectUnknownHold() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.capture(UUID.randomUUID())
+        );
+    }
+
+    @Test
     void hold_shouldRejectDuplicatePaymentId() {
 
         createLedgerEntry(
