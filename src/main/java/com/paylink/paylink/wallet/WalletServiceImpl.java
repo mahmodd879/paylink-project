@@ -35,9 +35,7 @@ public class WalletServiceImpl implements WalletService {
 
         // Lock first: concurrent holds on this wallet now run one by one.
         Wallet wallet = walletRepository.findByIdForUpdate(walletId)
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Wallet not found: " + walletId
-                ));
+                .orElseThrow(() -> walletNotFound(walletId));
 
         if (holdRepository.findByPaymentId(paymentId).isPresent()) {
             throw new DuplicateHoldException(
@@ -90,9 +88,7 @@ public class WalletServiceImpl implements WalletService {
     @Transactional(readOnly = true)
     public WalletBalances getBalances(UUID walletId) {
         Wallet wallet = walletRepository.findById(walletId)
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Wallet not found: " + walletId
-                ));
+                .orElseThrow(() -> walletNotFound(walletId));
 
         return new WalletBalances(
                 sumBucket(walletId, BalanceBucket.AVAILABLE),
@@ -119,7 +115,11 @@ public class WalletServiceImpl implements WalletService {
                 ? BigDecimal.ZERO.setScale(2)
                 : sum;
     }
-
+    private IllegalArgumentException walletNotFound(UUID walletId) {
+        return new IllegalArgumentException(
+                "Wallet not found: " + walletId
+        );
+    }
     private void saveHoldEntry(
             Wallet wallet,
             BigDecimal amount,
