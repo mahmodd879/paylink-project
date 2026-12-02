@@ -12,9 +12,16 @@ public record WalletBalances(
         Objects.requireNonNull(availableBalance);
         Objects.requireNonNull(heldBalance);
 
-        if (currency == null || currency.isBlank()) {
+        if (availableBalance.signum() < 0 ||
+                heldBalance.signum() < 0) {
             throw new IllegalArgumentException(
-                    "Currency cannot be empty"
+                    "Wallet balances cannot be negative"
+            );
+        }
+
+        if (currency == null || currency.length() != 3) {
+            throw new IllegalArgumentException(
+                    "Currency must contain exactly 3 characters"
             );
         }
     }
