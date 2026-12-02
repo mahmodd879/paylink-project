@@ -63,6 +63,137 @@ class WalletServiceIntegrationTest {
     }
 
     @Test
+    void release_shouldReturnHeldAmountToAvailable() {
+
+        createLedgerEntry(
+                new BigDecimal("100.00"),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.TOP_UP,
+                null
+        );
+
+        entityManager.flush();
+
+        UUID holdId = walletService.hold(
+                wallet.getWalletId(),
+                new BigDecimal("30.00"),
+                UUID.randomUUID()
+        );
+
+        entityManager.flush();
+
+        walletService.release(holdId);
+
+        entityManager.flush();
+        entityManager.clear();
+
+        Hold hold = holdRepository.findById(holdId).orElseThrow();
+
+        assertEquals(HoldStatus.RELEASED, hold.getStatus());
+        assertNotNull(hold.getResolvedAt());
+
+        WalletBalances balances =
+                walletService.getBalances(wallet.getWalletId());
+
+        assertEquals(
+                0,
+                new BigDecimal("100.00")
+                        .compareTo(balances.availableBalance())
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(balances.heldBalance())
+        );
+
+        List<LedgerEntry> releaseEntries =
+                ledgerEntryRepository
+                        .findByWallet_WalletIdOrderByCreatedAtAsc(
+                                wallet.getWalletId()
+                        )
+                        .stream()
+                        .filter(entry -> holdId.equals(entry.getHoldId())
+                                && entry.getType()
+                                == LedgerEntryType.HOLD_RELEASE)
+                        .toList();
+
+        assertEquals(2, releaseEntries.size());
+
+        assertTrue(
+                releaseEntries.stream().anyMatch(entry ->
+                        entry.getBalanceBucket() == BalanceBucket.AVAILABLE
+                                && entry.getAmount()
+                                .compareTo(new BigDecimal("30.00")) == 0
+                )
+        );
+
+        assertTrue(
+                releaseEntries.stream().anyMatch(entry ->
+                        entry.getBalanceBucket() == BalanceBucket.HELD
+                                && entry.getAmount()
+                                .compareTo(new BigDecimal("-30.00")) == 0
+                )
+        );
+    }
+
+    @Test
+    void release_shouldRejectAnAlreadyReleasedHold() {
+
+        createLedgerEntry(
+                new BigDecimal("100.00"),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.TOP_UP,
+                null
+        );
+
+        entityManager.flush();
+
+        UUID holdId = walletService.hold(
+                wallet.getWalletId(),
+                new BigDecimal("30.00"),
+                UUID.randomUUID()
+        );
+
+        entityManager.flush();
+
+        walletService.release(holdId);
+
+        entityManager.flush();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> walletService.release(holdId)
+        );
+
+        entityManager.flush();
+
+        // The second release must not return the money twice.
+        WalletBalances balances =
+                walletService.getBalances(wallet.getWalletId());
+
+        assertEquals(
+                0,
+                new BigDecimal("100.00")
+                        .compareTo(balances.availableBalance())
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(balances.heldBalance())
+        );
+    }
+
+    @Test
+    void release_shouldRejectUnknownHold() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.release(UUID.randomUUID())
+        );
+    }
+
+
+    @Test
     void getBalances_shouldCalculateBalancesFromLedgerEntries() {
 
         createLedgerEntry(
