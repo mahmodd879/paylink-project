@@ -1,9 +1,8 @@
-
 package com.paylink.paylink.wallet;
 
+import com.paylink.paylink.audit.AuditAction;
 import com.paylink.paylink.audit.AuditActorType;
-import com.paylink.paylink.audit.AuditLog;
-import com.paylink.paylink.audit.AuditLogRepository;
+import com.paylink.paylink.audit.AuditService;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,20 +20,20 @@ public class WalletServiceImpl implements WalletService {
     private final LedgerEntryRepository ledgerEntryRepository;
     private final HoldRepository holdRepository;
     private final TopUpRepository topUpRepository;
-    private final AuditLogRepository auditLogRepository;
+    private final AuditService auditService;
 
     public WalletServiceImpl(
             WalletRepository walletRepository,
             LedgerEntryRepository ledgerEntryRepository,
             HoldRepository holdRepository,
             TopUpRepository topUpRepository,
-            AuditLogRepository auditLogRepository
+            AuditService auditService
     ) {
         this.walletRepository = walletRepository;
         this.ledgerEntryRepository = ledgerEntryRepository;
         this.holdRepository = holdRepository;
         this.topUpRepository = topUpRepository;
-        this.auditLogRepository = auditLogRepository;
+        this.auditService = auditService;
     }
 
     @Override
@@ -49,6 +48,12 @@ public class WalletServiceImpl implements WalletService {
         if (paymentId == null) {
             throw new IllegalArgumentException(
                     "Payment ID cannot be null"
+            );
+        }
+
+        if (walletId == null) {
+            throw new IllegalArgumentException(
+                    "Wallet ID cannot be null"
             );
         }
 
@@ -91,7 +96,7 @@ public class WalletServiceImpl implements WalletService {
                 hold,
                 null,
                 reason,
-                "WALLET_HOLD_CREATED"
+                AuditAction.WALLET_HOLD_CREATED
         );
 
         saveEntry(
@@ -102,7 +107,7 @@ public class WalletServiceImpl implements WalletService {
                 hold,
                 null,
                 reason,
-                "WALLET_HOLD_CREATED"
+                AuditAction.WALLET_HOLD_CREATED
         );
 
         return hold.getHoldId();
@@ -135,7 +140,7 @@ public class WalletServiceImpl implements WalletService {
                 hold,
                 null,
                 reason,
-                "WALLET_HOLD_RELEASED"
+                AuditAction.WALLET_HOLD_RELEASED
         );
 
         saveEntry(
@@ -146,7 +151,7 @@ public class WalletServiceImpl implements WalletService {
                 hold,
                 null,
                 reason,
-                "WALLET_HOLD_RELEASED"
+                AuditAction.WALLET_HOLD_RELEASED
         );
     }
 
@@ -174,7 +179,7 @@ public class WalletServiceImpl implements WalletService {
                 hold,
                 null,
                 "Funds captured for payment " + hold.getPaymentId(),
-                "WALLET_PAYMENT_CAPTURED"
+                AuditAction.WALLET_PAYMENT_CAPTURED
         );
     }
 
@@ -262,7 +267,7 @@ public class WalletServiceImpl implements WalletService {
                 null,
                 topUpId,
                 reason,
-                "WALLET_TOP_UP_CREDITED"
+                AuditAction.WALLET_TOP_UP_CREDITED
         );
     }
 
@@ -308,7 +313,7 @@ public class WalletServiceImpl implements WalletService {
             Hold hold,
             UUID topUpId,
             String reason,
-            String auditAction
+            AuditAction auditAction
     ) {
         UUID paymentId =
                 hold == null ? null : hold.getPaymentId();
@@ -344,60 +349,33 @@ public class WalletServiceImpl implements WalletService {
             Wallet wallet,
             Hold hold,
             UUID topUpId,
-            String action,
+            AuditAction action,
             String reason
     ) {
         Map<String, Object> details = new LinkedHashMap<>();
 
-        details.put(
-                "walletId",
-                wallet.getWalletId().toString()
-        );
-
-        details.put(
-                "ledgerEntryType",
-                entry.getType().name()
-        );
-
-        details.put(
-                "balanceBucket",
-                entry.getBalanceBucket().name()
-        );
-
-        details.put(
-                "amount",
-                entry.getAmount().toPlainString()
-        );
+        details.put("walletId", wallet.getWalletId().toString());
+        details.put("ledgerEntryType", entry.getType().name());
+        details.put("balanceBucket", entry.getBalanceBucket().name());
+        details.put("amount", entry.getAmount().toPlainString());
 
         if (hold != null) {
-            details.put(
-                    "holdId",
-                    hold.getHoldId().toString()
-            );
-
-            details.put(
-                    "paymentId",
-                    hold.getPaymentId().toString()
-            );
+            details.put("holdId", hold.getHoldId().toString());
+            details.put("paymentId", hold.getPaymentId().toString());
         }
 
         if (topUpId != null) {
             details.put("topUpId", topUpId.toString());
         }
 
-        AuditLog auditLog = new AuditLog(
-                UUID.randomUUID(),
+        // Any failure here must roll back the financial operation.
+        auditService.record(
                 AuditActorType.SYSTEM,
                 "SYSTEM",
                 action,
-                "LEDGER_ENTRY",
-                entry.getEntryId().toString(),
                 entry,
                 reason,
                 details
         );
-
-        // Any failure here must roll back the financial operation.
-        auditLogRepository.saveAndFlush(auditLog);
     }
 }
