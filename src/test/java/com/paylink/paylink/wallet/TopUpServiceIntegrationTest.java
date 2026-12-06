@@ -14,6 +14,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -38,8 +39,8 @@ class TopUpServiceIntegrationTest {
 
     @MockitoBean
     private CardGateway cardGateway;
-
     private Wallet wallet;
+    private UUID agentId;
 
     @BeforeEach
     void setUp() {
@@ -80,6 +81,32 @@ class TopUpServiceIntegrationTest {
         wallet = new Wallet(UUID.randomUUID(), customerId, "EGP");
 
         walletRepository.saveAndFlush(wallet);
+
+        agentId = UUID.randomUUID();
+
+        AccountHolder agentHolder = new AccountHolder(
+                agentId,
+                HolderType.AGENT,
+                "Test Agent",
+                "011" + UUID.randomUUID()
+                        .toString()
+                        .replace("-", "")
+                        .substring(0, 8)
+        );
+
+        entityManager.persist(agentHolder);
+        entityManager.flush();
+
+        entityManager.createNativeQuery("""
+            INSERT INTO agent (account_holder_id, agent_code)
+            VALUES (:id, :code)
+            """)
+                .setParameter("id", agentId)
+                .setParameter("code", "AG" + UUID.randomUUID()
+                        .toString()
+                        .replace("-", "")
+                        .substring(0, 8))
+                .executeUpdate();
     }
 
     @Test
@@ -125,6 +152,91 @@ class TopUpServiceIntegrationTest {
         assertEquals(
                 TopUpStatus.FAILED,
                 topUpRepository.findById(topUpId).orElseThrow().getStatus()
+        );
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(
+                        walletService.getBalances(wallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+    }
+
+    @Test
+    void requestAgentTopUp_shouldCreatePendingTopUpWithoutMovingMoney() {
+
+        UUID topUpId = topUpService.requestAgentTopUp(
+                wallet.getWalletId(),
+                agentId,
+                new BigDecimal("80.00")
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        TopUp topUp = topUpRepository.findById(topUpId).orElseThrow();
+
+        assertEquals(TopUpStatus.PENDING, topUp.getStatus());
+        assertEquals(TopUpMethod.AGENT_CASH, topUp.getMethod());
+        assertEquals(agentId, topUp.getAgentId());
+
+        assertEquals(
+                0,
+                BigDecimal.ZERO.compareTo(
+                        walletService.getBalances(wallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+    }
+
+    @Test
+    void confirmAgentTopUp_shouldCreditWalletAfterAgentConfirms() {
+
+        UUID topUpId = topUpService.requestAgentTopUp(
+                wallet.getWalletId(),
+                agentId,
+                new BigDecimal("80.00")
+        );
+
+        entityManager.flush();
+
+        topUpService.confirmAgentTopUp(topUpId, agentId);
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(
+                TopUpStatus.SUCCESSFUL,
+                topUpRepository.findById(topUpId).orElseThrow().getStatus()
+        );
+
+        assertEquals(
+                0,
+                new BigDecimal("80.00").compareTo(
+                        walletService.getBalances(wallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+    }
+
+    @Test
+    void confirmAgentTopUp_shouldRejectADifferentAgent() {
+
+        UUID topUpId = topUpService.requestAgentTopUp(
+                wallet.getWalletId(),
+                agentId,
+                new BigDecimal("80.00")
+        );
+
+        entityManager.flush();
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> topUpService.confirmAgentTopUp(
+                        topUpId,
+                        UUID.randomUUID()
+                )
         );
 
         assertEquals(

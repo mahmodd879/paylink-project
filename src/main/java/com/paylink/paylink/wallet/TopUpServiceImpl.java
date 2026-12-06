@@ -63,16 +63,54 @@ public class TopUpServiceImpl implements TopUpService {
         return topUp.getTopUpId();
     }
     @Override
+    @Transactional
     public UUID requestAgentTopUp(
             UUID walletId,
             UUID agentId,
             BigDecimal amount
     ) {
-        throw new UnsupportedOperationException("not implemented yet");
+        Wallet wallet = walletRepository.findById(walletId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Wallet not found: " + walletId
+                ));
+
+        TopUp topUp = topUpRepository.save(new TopUp(
+                UUID.randomUUID(),
+                wallet,
+                wallet.getAccountHolderId(),
+                agentId,
+                amount,
+                TopUpMethod.AGENT_CASH
+        ));
+
+        return topUp.getTopUpId();
     }
 
     @Override
+    @Transactional
     public void confirmAgentTopUp(UUID topUpId, UUID agentId) {
-        throw new UnsupportedOperationException("not implemented yet");
+
+        TopUp topUp = topUpRepository.findById(topUpId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Top-up not found: " + topUpId
+                ));
+
+        if (topUp.getMethod() != TopUpMethod.AGENT_CASH
+                || topUp.getAgentId() == null
+                || !topUp.getAgentId().equals(agentId)) {
+            throw new IllegalArgumentException(
+                    "Agent is not allowed to confirm this top-up"
+            );
+        }
+
+        topUp.markSuccessful();
+        topUpRepository.saveAndFlush(topUp);
+
+        walletService.credit(
+                topUp.getWallet().getWalletId(),
+                topUp.getAmount(),
+                "Agent cash top-up " + topUp.getTopUpId(),
+                topUp.getTopUpId()
+        );
     }
 }
