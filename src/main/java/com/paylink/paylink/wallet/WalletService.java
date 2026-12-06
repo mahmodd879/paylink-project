@@ -2,6 +2,7 @@ package com.paylink.paylink.wallet;
 
 import java.math.BigDecimal;
 import java.util.UUID;
+import java.util.List;
 
 public interface WalletService {
 
@@ -23,4 +24,5 @@ public interface WalletService {
             String reason,
             UUID topUpId
     );
+    List<TransactionView> getTransactionHistory(UUID walletId);
 }

@@ -1285,6 +1285,52 @@ class WalletServiceIntegrationTest {
                         .count()
         );
     }
+    @Test
+    void getTransactionHistory_shouldReturnAllLedgerEntriesOfTheWallet() {
+
+        createLedgerEntry(
+                new BigDecimal("100.00"),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.TOP_UP,
+                null
+        );
+
+        createLedgerEntry(
+                new BigDecimal("-30.00"),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.HOLD,
+                null
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        List<TransactionView> history =
+                walletService.getTransactionHistory(wallet.getWalletId());
+
+        assertEquals(2, history.size());
+
+        assertTrue(history.stream().anyMatch(view ->
+                view.type() == LedgerEntryType.TOP_UP
+                        && view.amount()
+                        .compareTo(new BigDecimal("100.00")) == 0
+        ));
+
+        assertTrue(history.stream().anyMatch(view ->
+                view.type() == LedgerEntryType.HOLD
+                        && view.amount()
+                        .compareTo(new BigDecimal("-30.00")) == 0
+        ));
+    }
+
+    @Test
+    void getTransactionHistory_shouldRejectUnknownWallet() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.getTransactionHistory(UUID.randomUUID())
+        );
+    }
 
     private void createLedgerEntry(
             BigDecimal amount,

@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.List;
 
 @Service
 public class WalletServiceImpl implements WalletService {
@@ -195,6 +196,27 @@ public class WalletServiceImpl implements WalletService {
                 sumBucket(walletId, BalanceBucket.HELD),
                 wallet.getCurrency()
         );
+    }
+    @Override
+    @Transactional(readOnly = true)
+    public List<TransactionView> getTransactionHistory(UUID walletId) {
+
+        if (walletId == null || !walletRepository.existsById(walletId)) {
+            throw walletNotFound(walletId);
+        }
+
+        return ledgerEntryRepository
+                .findByWallet_WalletIdOrderByCreatedAtAsc(walletId)
+                .stream()
+                .map(entry -> new TransactionView(
+                        entry.getEntryId(),
+                        entry.getType(),
+                        entry.getBalanceBucket(),
+                        entry.getAmount(),
+                        entry.getReason(),
+                        entry.getCreatedAt()
+                ))
+                .toList();
     }
 
     @Override
