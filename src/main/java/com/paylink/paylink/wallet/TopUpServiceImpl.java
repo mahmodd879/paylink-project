@@ -62,4 +62,17 @@ public class TopUpServiceImpl implements TopUpService {
 
         return topUp.getTopUpId();
     }
+    @Override
+    public UUID requestAgentTopUp(
+            UUID walletId,
+            UUID agentId,
+            BigDecimal amount
+    ) {
+        throw new UnsupportedOperationException("not implemented yet");
+    }
+
+    @Override
+    public void confirmAgentTopUp(UUID topUpId, UUID agentId) {
+        throw new UnsupportedOperationException("not implemented yet");
+    }
 }
