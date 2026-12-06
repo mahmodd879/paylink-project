@@ -27,4 +27,5 @@ public interface LedgerEntryRepository
     );
 
     boolean existsByTopupId(UUID topupId);
+    boolean existsByPaymentIdAndType(UUID paymentId, LedgerEntryType type);
 }

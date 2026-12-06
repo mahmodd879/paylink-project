@@ -94,6 +94,11 @@ public class AccountHolder {
         this.blockedUntil = null;
     }
 
+    public void blockIndefinitely() {
+        this.status = AccountStatus.BLOCKED;
+        this.blockedUntil = null;
+    }
+
     public UUID getAccountHolderId() {
         return accountHolderId;
     }

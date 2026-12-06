@@ -2,6 +2,8 @@ package com.paylink.paylink.wallet;
 
 import com.paylink.paylink.audit.AuditAction;
 import com.paylink.paylink.audit.AuditActorType;
+import com.paylink.paylink.audit.AuditAction;
+import com.paylink.paylink.audit.AuditActorType;
 import com.paylink.paylink.audit.AuditService;
 
 import org.springframework.stereotype.Service;
@@ -10,12 +12,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.List;
 
 @Service
 public class WalletServiceImpl implements WalletService {
+
+    private static final String SYSTEM_ACTOR = "SYSTEM";
 
     private final WalletRepository walletRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
@@ -86,16 +90,18 @@ public class WalletServiceImpl implements WalletService {
 
         holdRepository.save(hold);
 
-        String reason =
-                "Funds held for payment " + paymentId;
+        String reason = "Funds held for payment " + paymentId;
 
         saveEntry(
                 wallet,
                 amount.negate(),
                 BalanceBucket.AVAILABLE,
                 LedgerEntryType.HOLD,
-                hold,
+                paymentId,
+                hold.getHoldId(),
                 null,
+                null,
+                SYSTEM_ACTOR,
                 reason,
                 AuditAction.WALLET_HOLD_CREATED
         );
@@ -105,8 +111,11 @@ public class WalletServiceImpl implements WalletService {
                 amount,
                 BalanceBucket.HELD,
                 LedgerEntryType.HOLD,
-                hold,
+                paymentId,
+                hold.getHoldId(),
                 null,
+                null,
+                SYSTEM_ACTOR,
                 reason,
                 AuditAction.WALLET_HOLD_CREATED
         );
@@ -138,8 +147,11 @@ public class WalletServiceImpl implements WalletService {
                 hold.getAmount(),
                 BalanceBucket.AVAILABLE,
                 LedgerEntryType.HOLD_RELEASE,
-                hold,
+                hold.getPaymentId(),
+                hold.getHoldId(),
                 null,
+                null,
+                SYSTEM_ACTOR,
                 reason,
                 AuditAction.WALLET_HOLD_RELEASED
         );
@@ -149,8 +161,11 @@ public class WalletServiceImpl implements WalletService {
                 hold.getAmount().negate(),
                 BalanceBucket.HELD,
                 LedgerEntryType.HOLD_RELEASE,
-                hold,
+                hold.getPaymentId(),
+                hold.getHoldId(),
                 null,
+                null,
+                SYSTEM_ACTOR,
                 reason,
                 AuditAction.WALLET_HOLD_RELEASED
         );
@@ -177,8 +192,11 @@ public class WalletServiceImpl implements WalletService {
                 hold.getAmount().negate(),
                 BalanceBucket.HELD,
                 LedgerEntryType.PAYMENT,
-                hold,
+                hold.getPaymentId(),
+                hold.getHoldId(),
                 null,
+                null,
+                SYSTEM_ACTOR,
                 "Funds captured for payment " + hold.getPaymentId(),
                 AuditAction.WALLET_PAYMENT_CAPTURED
         );
@@ -197,6 +215,7 @@ public class WalletServiceImpl implements WalletService {
                 wallet.getCurrency()
         );
     }
+
     @Override
     @Transactional(readOnly = true)
     public List<TransactionView> getTransactionHistory(UUID walletId) {
@@ -221,6 +240,33 @@ public class WalletServiceImpl implements WalletService {
 
     @Override
     @Transactional
+    public UUID createWallet(UUID accountHolderId) {
+
+        if (accountHolderId == null) {
+            throw new IllegalArgumentException(
+                    "Account holder ID cannot be null"
+            );
+        }
+
+        if (walletRepository.findByAccountHolderId(accountHolderId)
+                .isPresent()) {
+            throw new IllegalStateException(
+                    "Wallet already exists for account holder "
+                            + accountHolderId
+            );
+        }
+
+        Wallet wallet = walletRepository.save(new Wallet(
+                UUID.randomUUID(),
+                accountHolderId,
+                "EGP"
+        ));
+
+        return wallet.getWalletId();
+    }
+
+    @Override
+    @Transactional
     public void credit(
             UUID walletId,
             BigDecimal amount,
@@ -241,13 +287,7 @@ public class WalletServiceImpl implements WalletService {
             );
         }
 
-        if (reason == null
-                || reason.isBlank()
-                || reason.length() > 255) {
-            throw new IllegalArgumentException(
-                    "Invalid credit reason"
-            );
-        }
+        validateReason(reason, "Invalid credit reason");
 
         Wallet wallet = walletRepository.findByIdForUpdate(walletId)
                 .orElseThrow(() -> walletNotFound(walletId));
@@ -287,10 +327,193 @@ public class WalletServiceImpl implements WalletService {
                 BalanceBucket.AVAILABLE,
                 LedgerEntryType.TOP_UP,
                 null,
+                null,
                 topUpId,
+                null,
+                SYSTEM_ACTOR,
                 reason,
                 AuditAction.WALLET_TOP_UP_CREDITED
         );
+    }
+
+    @Override
+    @Transactional
+    public void creditCommission(
+            UUID walletId,
+            BigDecimal amount,
+            UUID paymentId
+    ) {
+        Wallet wallet = lockWalletForPaymentCredit(
+                walletId,
+                amount,
+                paymentId
+        );
+
+        if (ledgerEntryRepository.existsByPaymentIdAndType(
+                paymentId,
+                LedgerEntryType.COMMISSION
+        )) {
+            throw new IllegalStateException(
+                    "Commission already credited for payment " + paymentId
+            );
+        }
+
+        saveEntry(
+                wallet,
+                amount,
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.COMMISSION,
+                paymentId,
+                null,
+                null,
+                null,
+                SYSTEM_ACTOR,
+                "Agent commission for payment " + paymentId,
+                AuditAction.WALLET_COMMISSION_CREDITED
+        );
+    }
+
+    @Override
+    @Transactional
+    public void refund(
+            UUID walletId,
+            BigDecimal amount,
+            UUID paymentId,
+            String reason
+    ) {
+        validateReason(reason, "Invalid refund reason");
+
+        Wallet wallet = lockWalletForPaymentCredit(
+                walletId,
+                amount,
+                paymentId
+        );
+
+        if (ledgerEntryRepository.existsByPaymentIdAndType(
+                paymentId,
+                LedgerEntryType.REFUND
+        )) {
+            throw new IllegalStateException(
+                    "Payment already refunded: " + paymentId
+            );
+        }
+
+        saveEntry(
+                wallet,
+                amount,
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.REFUND,
+                paymentId,
+                null,
+                null,
+                null,
+                SYSTEM_ACTOR,
+                reason,
+                AuditAction.WALLET_REFUND_CREDITED
+        );
+    }
+
+    @Override
+    @Transactional
+    public void adjust(
+            UUID originalEntryId,
+            BigDecimal amount,
+            String reason,
+            String actor
+    ) {
+        if (originalEntryId == null) {
+            throw new IllegalArgumentException(
+                    "Original entry ID cannot be null"
+            );
+        }
+
+        if (amount == null || amount.signum() == 0) {
+            throw new IllegalArgumentException(
+                    "Adjustment amount cannot be zero"
+            );
+        }
+
+        if (amount.scale() > 2 || amount.precision() > 19) {
+            throw new IllegalArgumentException(
+                    "Amount must fit NUMERIC(19,2)"
+            );
+        }
+
+        validateReason(reason, "Invalid adjustment reason");
+
+        if (actor == null || actor.isBlank() || actor.length() > 50) {
+            throw new IllegalArgumentException(
+                    "Invalid adjustment actor"
+            );
+        }
+
+        LedgerEntry original =
+                ledgerEntryRepository.findById(originalEntryId)
+                        .orElseThrow(() -> new IllegalArgumentException(
+                                "Ledger entry not found: " + originalEntryId
+                        ));
+
+        UUID walletId = original.getWallet().getWalletId();
+
+        Wallet wallet = walletRepository.findByIdForUpdate(walletId)
+                .orElseThrow(() -> walletNotFound(walletId));
+
+        BalanceBucket bucket = original.getBalanceBucket();
+
+        BigDecimal after = sumBucket(walletId, bucket).add(amount);
+
+        if (after.signum() < 0) {
+            throw new InsufficientFundsException(
+                    "Adjustment would make the " + bucket
+                            + " balance negative"
+            );
+        }
+
+        saveEntry(
+                wallet,
+                amount,
+                bucket,
+                LedgerEntryType.ADJUSTMENT,
+                original.getPaymentId(),
+                original.getHoldId(),
+                null,
+                originalEntryId,
+                actor,
+                reason,
+                AuditAction.WALLET_ADJUSTMENT_APPLIED
+        );
+    }
+
+    private Wallet lockWalletForPaymentCredit(
+            UUID walletId,
+            BigDecimal amount,
+            UUID paymentId
+    ) {
+        validatePositiveAmount(amount);
+
+        if (walletId == null) {
+            throw new IllegalArgumentException(
+                    "Wallet ID cannot be null"
+            );
+        }
+
+        if (paymentId == null) {
+            throw new IllegalArgumentException(
+                    "Payment ID cannot be null"
+            );
+        }
+
+        return walletRepository.findByIdForUpdate(walletId)
+                .orElseThrow(() -> walletNotFound(walletId));
+    }
+
+    private void validateReason(String reason, String message) {
+
+        if (reason == null
+                || reason.isBlank()
+                || reason.length() > 255) {
+            throw new IllegalArgumentException(message);
+        }
     }
 
     private void validatePositiveAmount(BigDecimal amount) {
@@ -332,17 +555,14 @@ public class WalletServiceImpl implements WalletService {
             BigDecimal amount,
             BalanceBucket bucket,
             LedgerEntryType type,
-            Hold hold,
+            UUID paymentId,
+            UUID holdId,
             UUID topUpId,
+            UUID adjustmentOfEntryId,
+            String actor,
             String reason,
             AuditAction auditAction
     ) {
-        UUID paymentId =
-                hold == null ? null : hold.getPaymentId();
-
-        UUID holdId =
-                hold == null ? null : hold.getHoldId();
-
         LedgerEntry entry = new LedgerEntry(
                 UUID.randomUUID(),
                 amount,
@@ -351,9 +571,9 @@ public class WalletServiceImpl implements WalletService {
                 paymentId,
                 holdId,
                 topUpId,
-                "SYSTEM",
+                actor,
                 reason,
-                null,
+                adjustmentOfEntryId,
                 LocalDateTime.now()
         );
 
@@ -363,14 +583,13 @@ public class WalletServiceImpl implements WalletService {
         // references it through a foreign key.
         ledgerEntryRepository.saveAndFlush(entry);
 
-        saveAudit(entry, wallet, hold, topUpId, auditAction, reason);
+        saveAudit(entry, wallet, actor, auditAction, reason);
     }
 
     private void saveAudit(
             LedgerEntry entry,
             Wallet wallet,
-            Hold hold,
-            UUID topUpId,
+            String actor,
             AuditAction action,
             String reason
     ) {
@@ -381,19 +600,29 @@ public class WalletServiceImpl implements WalletService {
         details.put("balanceBucket", entry.getBalanceBucket().name());
         details.put("amount", entry.getAmount().toPlainString());
 
-        if (hold != null) {
-            details.put("holdId", hold.getHoldId().toString());
-            details.put("paymentId", hold.getPaymentId().toString());
+        if (entry.getHoldId() != null) {
+            details.put("holdId", entry.getHoldId().toString());
         }
 
-        if (topUpId != null) {
-            details.put("topUpId", topUpId.toString());
+        if (entry.getPaymentId() != null) {
+            details.put("paymentId", entry.getPaymentId().toString());
+        }
+
+        if (entry.getTopupId() != null) {
+            details.put("topUpId", entry.getTopupId().toString());
+        }
+
+        if (entry.getAdjustmentOfEntryId() != null) {
+            details.put(
+                    "adjustmentOfEntryId",
+                    entry.getAdjustmentOfEntryId().toString()
+            );
         }
 
         // Any failure here must roll back the financial operation.
         auditService.record(
                 AuditActorType.SYSTEM,
-                "SYSTEM",
+                actor,
                 action,
                 entry,
                 reason,

@@ -1331,6 +1331,210 @@ class WalletServiceIntegrationTest {
                 () -> walletService.getTransactionHistory(UUID.randomUUID())
         );
     }
+    @Test
+    void creditCommission_shouldIncreaseAvailableBalance() {
+
+        walletService.creditCommission(
+                wallet.getWalletId(),
+                new BigDecimal("1.00"),
+                UUID.randomUUID()
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(
+                0,
+                new BigDecimal("1.00").compareTo(
+                        walletService.getBalances(wallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+    }
+
+    @Test
+    void creditCommission_shouldRejectTheSamePaymentTwice() {
+
+        UUID paymentId = UUID.randomUUID();
+
+        walletService.creditCommission(
+                wallet.getWalletId(),
+                new BigDecimal("1.00"),
+                paymentId
+        );
+
+        entityManager.flush();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> walletService.creditCommission(
+                        wallet.getWalletId(),
+                        new BigDecimal("1.00"),
+                        paymentId
+                )
+        );
+    }
+
+    @Test
+    void refund_shouldReturnMoneyToAvailableBalance() {
+
+        walletService.refund(
+                wallet.getWalletId(),
+                new BigDecimal("40.00"),
+                UUID.randomUUID(),
+                "Approved refund request"
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(
+                0,
+                new BigDecimal("40.00").compareTo(
+                        walletService.getBalances(wallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+    }
+
+    @Test
+    void refund_shouldRejectTheSamePaymentTwice() {
+
+        UUID paymentId = UUID.randomUUID();
+
+        walletService.refund(
+                wallet.getWalletId(),
+                new BigDecimal("40.00"),
+                paymentId,
+                "Approved refund request"
+        );
+
+        entityManager.flush();
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> walletService.refund(
+                        wallet.getWalletId(),
+                        new BigDecimal("40.00"),
+                        paymentId,
+                        "Approved refund request"
+                )
+        );
+    }
+
+    @Test
+    void adjust_shouldCreateLinkedEntryWithoutChangingTheOriginal() {
+
+        createLedgerEntry(
+                new BigDecimal("100.00"),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.TOP_UP,
+                null
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        LedgerEntry original = ledgerEntryRepository
+                .findByWallet_WalletIdOrderByCreatedAtAsc(
+                        wallet.getWalletId()
+                )
+                .get(0);
+
+        walletService.adjust(
+                original.getEntryId(),
+                new BigDecimal("-30.00"),
+                "Wrong amount recorded",
+                "support-1"
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        List<LedgerEntry> entries = ledgerEntryRepository
+                .findByWallet_WalletIdOrderByCreatedAtAsc(
+                        wallet.getWalletId()
+                );
+
+        assertEquals(2, entries.size());
+
+        LedgerEntry adjustment = entries.stream()
+                .filter(e -> e.getType() == LedgerEntryType.ADJUSTMENT)
+                .findFirst()
+                .orElseThrow();
+
+        assertEquals(
+                original.getEntryId(),
+                adjustment.getAdjustmentOfEntryId()
+        );
+
+        assertEquals("support-1", adjustment.getCreatedBy());
+
+        assertEquals(
+                0,
+                new BigDecimal("100.00").compareTo(
+                        entries.stream()
+                                .filter(e -> e.getEntryId()
+                                        .equals(original.getEntryId()))
+                                .findFirst()
+                                .orElseThrow()
+                                .getAmount()
+                )
+        );
+
+        assertEquals(
+                0,
+                new BigDecimal("70.00").compareTo(
+                        walletService.getBalances(wallet.getWalletId())
+                                .availableBalance()
+                )
+        );
+    }
+
+    @Test
+    void adjust_shouldRejectCorrectionThatMakesBalanceNegative() {
+
+        createLedgerEntry(
+                new BigDecimal("100.00"),
+                BalanceBucket.AVAILABLE,
+                LedgerEntryType.TOP_UP,
+                null
+        );
+
+        entityManager.flush();
+        entityManager.clear();
+
+        UUID originalId = ledgerEntryRepository
+                .findByWallet_WalletIdOrderByCreatedAtAsc(
+                        wallet.getWalletId()
+                )
+                .get(0)
+                .getEntryId();
+
+        assertThrows(
+                InsufficientFundsException.class,
+                () -> walletService.adjust(
+                        originalId,
+                        new BigDecimal("-150.00"),
+                        "Too large correction",
+                        "support-1"
+                )
+        );
+    }
+
+    @Test
+    void adjust_shouldRejectUnknownEntry() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> walletService.adjust(
+                        UUID.randomUUID(),
+                        new BigDecimal("10.00"),
+                        "Unknown entry",
+                        "support-1"
+                )
+        );
+    }
 
     private void createLedgerEntry(
             BigDecimal amount,

@@ -247,4 +247,40 @@ class TopUpServiceIntegrationTest {
                 )
         );
     }
+    @Test
+    void topUpByCard_shouldRejectAmountBelowMinimum() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> topUpService.topUpByCard(
+                        wallet.getWalletId(),
+                        new BigDecimal("9.99")
+                )
+        );
+    }
+
+    @Test
+    void topUpByCard_shouldRejectAmountAboveMaximum() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> topUpService.topUpByCard(
+                        wallet.getWalletId(),
+                        new BigDecimal("10000.01")
+                )
+        );
+    }
+
+    @Test
+    void requestAgentTopUp_shouldRejectAmountAboveMaximum() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> topUpService.requestAgentTopUp(
+                        wallet.getWalletId(),
+                        agentId,
+                        new BigDecimal("10000.01")
+                )
+        );
+    }
 }

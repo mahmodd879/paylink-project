@@ -13,23 +13,27 @@ public class TopUpServiceImpl implements TopUpService {
     private final TopUpRepository topUpRepository;
     private final WalletService walletService;
     private final CardGateway cardGateway;
+    private final TopUpLimitsProperties limits;
 
     public TopUpServiceImpl(
             WalletRepository walletRepository,
             TopUpRepository topUpRepository,
             WalletService walletService,
-            CardGateway cardGateway
+            CardGateway cardGateway,
+            TopUpLimitsProperties limits
     ) {
         this.walletRepository = walletRepository;
         this.topUpRepository = topUpRepository;
         this.walletService = walletService;
         this.cardGateway = cardGateway;
+        this.limits = limits;
     }
 
     @Override
     @Transactional
     public UUID topUpByCard(UUID walletId, BigDecimal amount) {
 
+        validateLimits(amount);
         Wallet wallet = walletRepository.findById(walletId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Wallet not found: " + walletId
@@ -69,6 +73,7 @@ public class TopUpServiceImpl implements TopUpService {
             UUID agentId,
             BigDecimal amount
     ) {
+        validateLimits(amount);
         Wallet wallet = walletRepository.findById(walletId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Wallet not found: " + walletId
@@ -112,5 +117,28 @@ public class TopUpServiceImpl implements TopUpService {
                 "Agent cash top-up " + topUp.getTopUpId(),
                 topUp.getTopUpId()
         );
+    }
+
+    private void validateLimits(BigDecimal amount) {
+
+        if (amount == null) {
+            throw new IllegalArgumentException(
+                    "Top-up amount cannot be null"
+            );
+        }
+
+        if (amount.compareTo(limits.minAmount()) < 0) {
+            throw new IllegalArgumentException(
+                    "Top-up amount is below the minimum of "
+                            + limits.minAmount()
+            );
+        }
+
+        if (amount.compareTo(limits.maxAmount()) > 0) {
+            throw new IllegalArgumentException(
+                    "Top-up amount is above the maximum of "
+                            + limits.maxAmount()
+            );
+        }
     }
 }
