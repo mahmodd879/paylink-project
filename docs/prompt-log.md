@@ -236,3 +236,145 @@ Also configured a GitHub Actions workflow (`plantuml.yml`) to generate PNG and S
 Pushed the workflow and diagram source files to the feature branch. The GitHub Actions workflow completed successfully, and the generated PNG and SVG files were uploaded to the branch.
 
 **Verdict:** Implemented and tested — Both sequence diagram source files and the PlantUML automation workflow were added to the feature branch. The workflow execution and image generation were verified successfully. Final integration into the main branch is subject to Pull Request review and approval.
+
+
+---
+
+# PayLink – Phase 2 Prompt Log (Hafsa: Accounts & Wallet, Ledger, Holds, Top-up, Audit, Notifications, Quality)
+
+Every AI suggestion below was run against the real test suite (PostgreSQL)
+before being committed. Commits with mostly AI-written code carry a
+`Co-Authored-By: Claude Sonnet 5.5` trailer.
+
+## 6. Spring Data `save()` Did Not Persist a State Change (Member 1)
+
+**Date:** 2026-12-__
+**Author:** Member 1 - Hafsa
+**Stage:** Top-up implementation (`TopUpServiceImpl`)
+**Tool and Model:** Claude (Claude Sonnet 5.5)
+
+**Task:**
+
+Mark a card top-up as FAILED when the card gateway declines it.
+
+**Prompt Summary:**
+
+Pasted the failing test (status stayed `PENDING` instead of `FAILED`) and the service code.
+
+**Summary of AI Answer and Issue Encountered:**
+
+`TopUp` receives its id from the application, so Spring Data `save()` treats it as an existing row and performs a `merge`, returning a different managed instance. The state change was applied to the original, unmanaged object and was lost.
+
+**Resolution:**
+
+Used the instance returned by `save()`: `TopUp topUp = topUpRepository.save(new TopUp(...));`.
+
+**Verdict:** Fixed — the failing test turned green and the full suite passed. Learned the difference between `persist` and `merge` when ids are assigned manually.
+
+---
+
+## 7. `AssertionFailure: null identifier (Customer)` (Member 1)
+
+**Date:** 2026-12-__
+**Author:** Member 1 - Hafsa
+**Stage:** Accounts (`AccountServiceImpl.registerCustomer`)
+**Tool and Model:** Claude (Claude Sonnet 5.5)
+
+**Task:**
+
+Register a customer whose primary key is shared with `AccountHolder` through `@MapsId`.
+
+**Prompt Summary:**
+
+Pasted the stack trace.
+
+**Summary of AI Answer and Issue Encountered:**
+
+`save()` merged the entity and Hibernate could not derive the shared id. Suggested `EntityManager.persist(customer)` followed by `flush`.
+
+**Resolution:**
+
+Applied the suggestion in `AccountServiceImpl`.
+
+**Verdict:** Fixed — `AccountServiceIntegrationTest` passed.
+
+---
+
+## 8. Transaction Propagation for the Audit Log (Member 1)
+
+**Date:** 2026-12-__
+**Author:** Member 1 - Hafsa
+**Stage:** Audit log (NFR-05)
+**Tool and Model:** Claude (Claude Sonnet 5.5)
+
+**Task:**
+
+Guarantee that no ledger entry can exist without an audit record.
+
+**Prompt Summary:**
+
+Asked how to make a financial operation fail if its audit record cannot be written.
+
+**Summary of AI Answer:**
+
+Use `Propagation.MANDATORY` for normal audit records so they always join the caller's transaction (an audit failure rolls the financial operation back, and calling without a transaction fails loudly). Use `Propagation.REQUIRES_NEW` only for records of rejected attempts, because the surrounding operation is rolled back and the record must survive.
+
+**Human Review:**
+
+Reviewed the trade-off and kept both modes. (Add here anything you changed yourself.)
+
+**Verdict:** Reviewed and incorporated — covered by `WalletAuditIntegrationTest`.
+
+---
+
+## 9. Per-Step TDD Workflow (Member 1)
+
+**Date:** 2026-12-__
+**Author:** Member 1 - Hafsa
+**Stage:** Development process
+**Tool and Model:** Claude (Claude Sonnet 5.5)
+
+**Task:**
+
+Choose how to continue implementing the remaining features after three features were done with red, green, commit per tiny step.
+
+**Summary of AI Answer:**
+
+The AI proposed continuing with the same small red/green cycle and one commit per step.
+
+**Human Review and Decision:**
+
+Rejected. The per-step cycle was repetitive and slowed the work after it had been practised on three features, so the workflow was changed to larger batches where tests are written together with each feature and the full suite runs before every commit. Quality is enforced by the JaCoCo gate in CI.
+
+**Verdict:** Rejected and modified — suggestion not followed; workflow adjusted by the author.
+
+---
+
+## 10. CI: PostgreSQL Service and JaCoCo Coverage Gate (Member 1)
+
+**Date:** 2026-12-06
+**Author:** Member 1 - Hafsa
+**Stage:** Quality / CI
+**Tool and Model:** Claude (Claude Sonnet 5.5)
+
+**Task:**
+
+Enforce 70% line coverage and make the CI run the integration tests.
+
+**Prompt Summary:**
+
+Pasted `pom.xml`, `ci.yml` and `plantuml.yml`.
+
+**Summary of AI Answer and Issue Encountered:**
+
+The Phase 1 pipeline ran `mvn test package`, which never executes `jacoco:check` (bound to `verify`), and the tests now need a real database. Suggested a PostgreSQL 16 service in `ci.yml` (connection through `SPRING_DATASOURCE_*` environment variables), `mvn verify`, a JaCoCo `check` rule at 0.70 LINE coverage excluding `PaylinkApplication`, and uploading the report as an artifact.
+
+**Resolution:**
+
+Applied to `pom.xml` and `ci.yml`. Ran `mvn verify` locally first.
+
+**Testing and Validation:**
+
+`mvn verify` locally: BUILD SUCCESS, "All coverage checks have been met" (169 tests). The `h2` test dependency added in Phase 1 is no longer used by the integration tests; to be reviewed with Mahmoud.
+
+**Verdict:** Implemented and tested locally — CI result on the Pull Request still to be confirmed.
