@@ -2,8 +2,6 @@ package com.paylink.paylink.wallet;
 
 import com.paylink.paylink.audit.AuditAction;
 import com.paylink.paylink.audit.AuditActorType;
-import com.paylink.paylink.audit.AuditAction;
-import com.paylink.paylink.audit.AuditActorType;
 import com.paylink.paylink.audit.AuditService;
 
 import org.springframework.stereotype.Service;
@@ -20,6 +18,9 @@ import java.util.UUID;
 public class WalletServiceImpl implements WalletService {
 
     private static final String SYSTEM_ACTOR = "SYSTEM";
+    private static final String LEDGER_ENTRY = "LEDGER_ENTRY";
+    private static final int MAX_ACTOR_LENGTH = 50;
+    private static final int MAX_REASON_LENGTH = 255;
 
     private final WalletRepository walletRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
@@ -421,6 +422,27 @@ public class WalletServiceImpl implements WalletService {
             String reason,
             String actor
     ) {
+        try {
+            applyAdjustment(originalEntryId, amount, reason, actor);
+        } catch (RuntimeException exception) {
+            // The whole adjustment rolls back, but the rejected attempt
+            // must stay visible in the audit log (US-05 AC-05).
+            recordRejectedAdjustment(
+                    originalEntryId,
+                    amount,
+                    actor,
+                    exception
+            );
+            throw exception;
+        }
+    }
+
+    private void applyAdjustment(
+            UUID originalEntryId,
+            BigDecimal amount,
+            String reason,
+            String actor
+    ) {
         if (originalEntryId == null) {
             throw new IllegalArgumentException(
                     "Original entry ID cannot be null"
@@ -482,6 +504,47 @@ public class WalletServiceImpl implements WalletService {
                 reason,
                 AuditAction.WALLET_ADJUSTMENT_APPLIED
         );
+    }
+
+    private void recordRejectedAdjustment(
+            UUID originalEntryId,
+            BigDecimal amount,
+            String actor,
+            RuntimeException cause
+    ) {
+        String safeActor = actor == null || actor.isBlank()
+                ? "UNKNOWN"
+                : truncate(actor, MAX_ACTOR_LENGTH);
+
+        String rejectionReason = truncate(
+                "Adjustment rejected: " + cause.getMessage(),
+                MAX_REASON_LENGTH
+        );
+
+        Map<String, Object> details = new LinkedHashMap<>();
+        details.put("originalEntryId", String.valueOf(originalEntryId));
+        details.put("attemptedAmount", String.valueOf(amount));
+        details.put("rejection", cause.getClass().getSimpleName());
+
+        try {
+            // REQUIRES_NEW: survives the rollback of the adjustment.
+            auditService.recordRejected(
+                    AuditActorType.STAFF,
+                    safeActor,
+                    AuditAction.WALLET_ADJUSTMENT_REJECTED,
+                    LEDGER_ENTRY,
+                    String.valueOf(originalEntryId),
+                    rejectionReason,
+                    details
+            );
+        } catch (RuntimeException auditFailure) {
+            // Never hide the real business error behind an audit error.
+            cause.addSuppressed(auditFailure);
+        }
+    }
+
+    private static String truncate(String value, int max) {
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     private Wallet lockWalletForPaymentCredit(
@@ -621,12 +684,23 @@ public class WalletServiceImpl implements WalletService {
 
         // Any failure here must roll back the financial operation.
         auditService.record(
-                AuditActorType.SYSTEM,
+                actorTypeFor(entry.getType()),
                 actor,
                 action,
                 entry,
                 reason,
                 details
         );
+    }
+
+    /**
+     * Holds, captures, releases, top-up credits, commissions and refunds
+     * are done by the system on behalf of the payment flow. A financial
+     * correction (Q-17) is always done by a staff member.
+     */
+    private AuditActorType actorTypeFor(LedgerEntryType type) {
+        return type == LedgerEntryType.ADJUSTMENT
+                ? AuditActorType.STAFF
+                : AuditActorType.SYSTEM;
     }
 }
