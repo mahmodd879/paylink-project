@@ -10,6 +10,26 @@ jobs:
   build-lint-test:
     runs-on: ubuntu-latest
 
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: paylink
+          POSTGRES_USER: paylink
+          POSTGRES_PASSWORD: paylink
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U paylink -d paylink"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/paylink
+      SPRING_DATASOURCE_USERNAME: paylink
+      SPRING_DATASOURCE_PASSWORD: paylink
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -24,5 +44,12 @@ jobs:
       - name: Lint with Checkstyle
         run: mvn checkstyle:check
 
-      - name: Build and Run Tests
-        run: mvn test package
+      - name: Build, test and check coverage (70%)
+        run: mvn verify
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco/
