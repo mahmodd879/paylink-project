@@ -267,6 +267,18 @@ public class WalletServiceImpl implements WalletService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public UUID findWalletId(UUID accountHolderId) {
+
+        return walletRepository.findByAccountHolderId(accountHolderId)
+                .map(Wallet::getWalletId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Wallet not found for account holder "
+                                + accountHolderId
+                ));
+    }
+
+    @Override
     @Transactional
     public void credit(
             UUID walletId,

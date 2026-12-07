@@ -51,4 +51,5 @@ public interface WalletService {
     );
 
     UUID createWallet(UUID accountHolderId);
+    UUID findWalletId(UUID accountHolderId);
 }
