@@ -119,21 +119,37 @@ This section translates the 28 functional requirements from the project brief in
 
 **User Story:**
 
-As a customer, I want to register an account so that I can access PayLink services.
+As a customer, I want to register an account with my full name
+and phone number, and provide an email address as an additional
+contact channel, so that I can access PayLink services and
+receive notifications on more than one channel.
 
 **Acceptance Criteria:**
 
 **AC-01: Successful Registration**
 
-- **Given** a customer provides valid registration information.
+- **Given** a customer provides a valid full name and phone number
+  (the primary account details) and a valid email address
+  (the additional contact channel).
 - **When** the customer submits the registration request.
-- **Then** the system creates a new customer account with a Basic verification level.
+- **Then** the system creates a new customer account with a
+  Basic verification level and stores the provided contact details.
 
 **AC-02: Invalid Registration Information**
 
-- **Given** a customer provides missing or invalid required information.
+- **Given** a customer provides missing or invalid required
+  information, including an invalid email format.
 - **When** the customer submits the registration request.
-- **Then** the system rejects the registration and returns an appropriate validation error.
+- **Then** the system rejects the registration and returns
+  an appropriate validation error.
+
+**AC-03: Alternative Contact Information**
+
+- **Given** a customer has a registered email address.
+- **When** a notification is generated.
+- **Then** the email address is used as one of the notification
+  channels (US-22), delivered independently of SMS, so an SMS
+  failure does not prevent the email from being delivered.
 
 ### 3.2 US-02: Verification Upgrade
 
@@ -142,21 +158,35 @@ As a customer, I want to register an account so that I can access PayLink servic
 
 **User Story:**
 
-As a customer, I want to upgrade my account to Verified so that I can benefit from a higher daily payment limit.
+As a customer, I want to upgrade my account to Verified
+through an authorized approval process so that I can benefit
+from a higher daily payment limit.
 
 **Acceptance Criteria:**
 
 **AC-01: Successful Verification Upgrade**
 
-- **Given** a customer has a Basic verification level and their verification upgrade is approved.
+- **Given** a customer has a Basic verification level and
+  an authorized Support Employee approves the upgrade.
 - **When** the verification level is updated.
-- **Then** the system changes the customer's verification level to Verified and applies the 30,000 EGP daily payment limit.
+- **Then** the system changes the customer's verification
+  level to Verified and applies the 30,000 EGP daily payment limit.
+- **And** the system records the approval in the audit log.
 
 **AC-02: Unapproved Verification Upgrade**
 
 - **Given** a customer's verification upgrade has not been approved.
 - **When** the system processes the verification status.
-- **Then** the customer's verification level remains Basic and the daily payment limit remains 5,000 EGP.
+- **Then** the customer's verification level remains Basic
+  and the daily payment limit remains 5,000 EGP.
+
+**AC-03: Unauthorized Verification Approval**
+
+- **Given** a user does not have the dedicated verification
+  approval permission (`VERIFICATION_APPROVE`).
+- **When** the user attempts to approve a verification upgrade.
+- **Then** the system rejects the operation and records
+  the unauthorized administrative action.
 
 ### 3.3 US-03: View Wallet Balance and Transaction History
 
@@ -188,27 +218,42 @@ As a customer, I want to view my wallet balance and transaction history so that 
 
 **User Story:**
 
-As a customer, I want to top up my wallet using a simulated card payment or agent cash so that I can add funds to my wallet and make future payments.
+As a customer, I want to top up my wallet using a
+simulated card payment or agent cash so that I can
+add funds to my wallet and make future payments.
 
 **Acceptance Criteria:**
 
 **AC-01: Card Top-up**
 
-- **Given** a customer submits a valid top-up request using a simulated card.
+- **Given** a customer submits a valid top-up request
+  using a simulated card.
 - **When** the simulated card payment is successful.
-- **Then** the system credits the requested amount to the customer's available wallet balance.
+- **Then** the system credits the requested amount
+  to the customer's available wallet balance and
+  records the corresponding ledger and audit entries.
 
 **AC-02: Agent Cash Top-up**
 
 - **Given** a customer requests a wallet top-up through an agent.
-- **When** the agent cash transaction is successfully confirmed.
-- **Then** the system credits the requested amount to the customer's available wallet balance.
+- **When** the agent explicitly confirms receiving the cash.
+- **Then** the system credits the requested amount
+  to the customer's available wallet balance and
+  records the corresponding ledger and audit entries.
 
 **AC-03: Failed Top-up**
 
-- **Given** a top-up transaction fails.
+- **Given** a top-up transaction fails or is not confirmed.
 - **When** the system processes the failed transaction.
-- **Then** the wallet balance remains unchanged.
+- **Then** the wallet balance remains unchanged and
+  no successful top-up ledger entry is created.
+
+**AC-04: Separate Top-up Limits**
+
+- **Given** a customer submits a wallet top-up request.
+- **When** the system validates the requested amount.
+- **Then** the system applies the configured wallet top-up
+  limits separately from bill payment limits.
 
 ### 3.5 US-05: Ledger Management
 
@@ -238,6 +283,28 @@ As a finance team member, I want every wallet balance movement to be recorded in
 - **Given** a new financial transaction occurs.
 - **When** the system records its effect on the wallet.
 - **Then** the system creates a new ledger entry without modifying or deleting previous entries.
+
+**AC-04: Financial Correction**
+
+- **Given** an authorized financial correction is required
+  for a previously recorded ledger entry.
+- **When** the correction is approved and processed.
+- **Then** the system creates a new ADJUSTMENT ledger entry
+  linked to the original entry, without modifying or deleting
+  the original ledger entry.
+- **And** the system records the correction actor, reason,
+  timestamp, and reference in the audit log.
+- **And** the correction must not cause the available
+  wallet balance to become negative.
+
+**AC-05: Reject Invalid Financial Correction**
+
+- **Given** a financial correction would cause the
+  available wallet balance to become negative.
+- **When** the system validates the correction.
+- **Then** the system rejects the correction, leaves
+  the ledger and wallet balances unchanged, and records
+  the rejection reason in the audit log.
 
 ### 3.6 US-06: Biller and Service Management
 
@@ -724,6 +791,19 @@ As a support employee, I want to block and unblock customer accounts so that I c
 - **When** a support employee submits an unblock request.
 - **Then** the system unblocks the selected account.
 
+**AC-03: Unauthorized Block or Unblock**
+
+- **Given** a user does not have the `ACCOUNT_BLOCK` permission.
+- **When** the user attempts to block or unblock an account.
+- **Then** the system rejects the operation, leaves the account
+  unchanged, and records the rejected attempt in the audit log.
+
+**AC-04: Reason Required**
+
+- **Given** a support employee blocks or unblocks an account.
+- **When** the request has no reason.
+- **Then** the system rejects the request with a validation error.
+
 ### 3.22 US-22: Payment Completion and Failure Notifications
 
 **Requirement:** FR-22  
@@ -731,7 +811,9 @@ As a support employee, I want to block and unblock customer accounts so that I c
 
 **User Story:**
 
-As a customer, I want to receive an SMS and a push notification when my payment is completed or fails so that I am immediately informed of the transaction outcome.
+As a customer, I want to receive notifications through
+SMS, email, and push channels when my payment is completed
+or fails so that I am informed of the transaction outcome.
 
 **Acceptance Criteria:**
 
@@ -739,13 +821,26 @@ As a customer, I want to receive an SMS and a push notification when my payment 
 
 - **Given** a customer's payment transitions to the Completed state.
 - **When** the payment outcome is finalized.
-- **Then** the system sends both an SMS and a push notification containing the payment reference and completion details to the customer.
+- **Then** the system sends notifications through SMS, email,
+  and push channels containing the payment reference
+  and completion details.
 
 **AC-02: Notification on Payment Failure**
 
-- **Given** a customer's payment fails.
-- **When** the failure is recorded by the system.
-- **Then** the system sends both an SMS and a push notification informing the customer of the failed payment and that held funds have been released.
+- **Given** a customer's payment fails with a confirmed outcome.
+- **When** the failure is recorded and the associated hold
+  is successfully released.
+- **Then** the system sends notifications through SMS,
+  email, and push channels informing the customer of
+  the failure reason and that the held funds have been released.
+
+**AC-03: Independent Notification Channels**
+
+- **Given** a notification must be delivered through multiple channels.
+- **When** one notification provider becomes unavailable.
+- **Then** the system continues attempting delivery through
+  the other channels independently, without changing
+  the payment outcome.
 
 ### 3.23 US-23: Notification Retry Mechanism
 
@@ -769,6 +864,17 @@ As a system operator, I want failed notifications to be automatically retried up
 - **Given** a notification fails on the initial attempt and all 3 subsequent retry attempts.
 - **When** the third retry fails.
 - **Then** the system marks the notification status as Undelivered and stops further automatic retry attempts.
+
+**AC-03: Independent Channel Retry Handling**
+
+- **Given** a notification delivery attempt fails on one channel.
+- **When** the system performs automatic retries.
+- **Then** retry attempts and delivery status are tracked
+  independently for each notification channel.
+- **And** exhausting retries on one channel does not stop
+  delivery attempts on the other channels.
+- **And** notification delivery failures do not reverse
+  or modify the original payment outcome.
 
 ### 3.24 US-24: Dynamic Fee and Limit Configuration
 
@@ -815,6 +921,31 @@ As a compliance auditor or finance team member, I want every money movement and 
 - **Given** an administrator performs a configuration or management action (such as modifying fees, limits, or biller statuses).
 - **When** the action is executed.
 - **Then** the system records an audit log entry with the administrator's identity, timestamp, and before/after values.
+
+**AC-03: Audit Every Ledger Entry**
+
+- **Given** a new ledger entry is created.
+- **When** the financial operation is recorded.
+- **Then** the system creates a corresponding audit log entry
+  containing the ledger entry reference, actor, timestamp,
+  amount, and action details.
+
+**AC-04: Atomic Financial and Audit Recording**
+
+- **Given** a financial operation creates a ledger entry
+  and a corresponding audit record.
+- **When** the operation is committed to the database.
+- **Then** the ledger entry and audit record are persisted
+  within the same database transaction.
+- **And** if either operation fails, the entire transaction
+  is rolled back.
+
+**AC-05: Preserve Audit History**
+
+- **Given** an audit log entry has been recorded.
+- **When** the system processes subsequent operations.
+- **Then** previously recorded audit entries cannot be
+  modified or deleted through normal application operations.
 
 ### 3.26 US-26: Daily Reconciliation Report Generation
 
@@ -899,11 +1030,11 @@ During the requirements analysis, several details were identified as unclear or 
 
 | ID | Area | Question / Ambiguity | Proposed Decision | Status |
 |---|---|---|---|---|
-| Q-01 | Customer Registration | What information is required to register a customer? | Define a minimum set of required customer information, including basic contact details. The exact fields will be agreed upon before implementation. | Pending |
-| Q-02 | Verification | Who approves a customer's verification upgrade? | Use an authorized verification approval process. The approval mechanism and responsible role must be confirmed by the team. | Pending |
+| Q-01 | Customer Registration | What information is required to register a customer? | Full name and phone number are the primary account details. An email address is also required at registration and is used as an additional contact channel (one of the independent notification channels, US-22), not as a replacement for the phone. Email format validation is required; email ownership verification is a separate concern. | Approved (Hafsa) |
+| Q-02 | Verification | Who approves a customer's verification upgrade? | An authorized Support Employee with dedicated verification approval permission approves or rejects the upgrade. Every approval decision is recorded in the audit log. Permission codes: `VERIFICATION_APPROVE` (verification upgrade) and `ACCOUNT_BLOCK` (block and unblock). | Approved (Hafsa) |
 | Q-03 | Daily Limits | Does the daily payment limit include service fees? | Count the total amount deducted from the wallet, including service fees, toward the daily limit. This proposal requires team confirmation. | Pending |
-| Q-04 | Wallet Top-up | Are there minimum, maximum, or daily limits for wallet top-ups? | Treat top-up limits separately from bill payment limits until the team confirms the applicable rules. | Pending |
-| Q-05 | Agent Cash | How does the system confirm that an agent has received the customer's cash? | Credit the customer's wallet only after the agent cash transaction has been explicitly confirmed. | Proposed |
+| Q-04 | Wallet Top-up | Are there minimum, maximum, or daily limits for wallet top-ups? | Treat top-up limits separately from bill payment limits. Top-up limits are configurable; their numerical values remain to be agreed upon. | Approved (Hafsa - policy). Implemented defaults: minimum 10.00 EGP and maximum 10,000.00 EGP, configurable (`paylink.topup.min-amount`, `paylink.topup.max-amount`); values pending team confirmation. |
+| Q-05 | Agent Cash | How does the system confirm that an agent has received the customer's cash? | Credit the customer's wallet only after the agent explicitly confirms receiving the cash. Failed or unconfirmed top-ups must not change the wallet balance. | Approved (Hafsa) |
 | Q-06 | Refund | How can completed payments be refunded if Completed is a final payment state? | Consider managing completed-payment refunds through a separate refund record and approval process without changing the original payment state. Confirm this approach with the instructor. | Pending |
 | Q-07 | Unknown Payments | What happens if a payment remains Unknown after all three retries? | Keep the funds held and wait for reconciliation. Do not issue an automatic refund while the payment outcome remains uncertain. | Defined by brief |
 | Q-08 | Bill Inquiry | How long does a bill inquiry remain valid before payment? | Define an inquiry expiration period and require the system to validate the inquiry before processing payment. The exact validity period must be agreed upon. | Pending |
@@ -913,14 +1044,32 @@ During the requirements analysis, several details were identified as unclear or 
 | Q-12 | Bill Inquiry | NetCo has no live inquiry. How does FR-8 apply to it? | FR-8 applies to the live billers (ElectroCo, AquaCo, TopUpNet). NetCo is optional in the brief and is handled in the batch design if implemented. | Pending |
 | Q-13 | Bill Inquiry | If fee rules change between the inquiry and the payment, which fee applies? | The fee saved with the inquiry applies until the inquiry expires. Refines Q-08: proposed validity of 5 minutes (team assumption). | Proposed |
 | Q-14 | Payment | Can a customer pay part of a bill? | No. The payment must equal the inquiry total. AquaCo also rejects payments above the bill amount. | Proposed |
-| Q-15 | Wallet / Hold | The balance is the sum of ledger entries, so how is the held balance represented? | Each ledger entry has a bucket (AVAILABLE or HELD). A hold is a pair of entries: minus from AVAILABLE and plus to HELD. Both balances are sums over the ledger. | Proposed |
+| Q-15 | Wallet / Hold | The balance is the sum of ledger entries, so how is the held balance represented? | Each ledger entry has a bucket (AVAILABLE or HELD). A hold is a pair of entries: minus from AVAILABLE and plus to HELD. Both balances are sums over the ledger. Ledger entries are immutable and financial operations are recorded transactionally. | Approved (Hafsa) |
 | Q-16 | Life Cycle | The brief says Refunded is final and Failed leads to Refunded, while Q-06 discusses refunding Completed payments. | Failed to Refunded means the hold was released (a state change). A refund of a Completed payment (FR-27, Could) uses a separate refund record and does not change the original payment state. Clarifies Q-06. | Proposed |
+| Q-17 | Ledger Corrections | How should incorrectly recorded financial movements be corrected? | Introduce an ADJUSTMENT ledger entry linked to the original ledger entry. Corrections require authorization and a documented reason, and must not modify or delete existing ledger entries or cause a negative available wallet balance. The correction and its audit record must be saved transactionally. A rejected correction is recorded in the audit log (action `WALLET_ADJUSTMENT_REJECTED`) with the actor and the reason, even though the correction itself is rolled back. | Approved (Hafsa) |
+| Q-18 | Security | Phase 2 has no login. How are staff and agent actions identified? | Authentication is out of scope for Phase 2. Staff and agent ids are sent in the request and checked against the database permissions; they must come from an authenticated token when authentication is added. | Proposed |
 
 ### 4.1 Decision Management
 
-The proposed decisions will be reviewed by the project team before implementation.
+Decisions are reviewed and approved by the team members
+responsible for the corresponding modules.
 
-Any unresolved business rule will be documented and, when necessary, clarified with the instructor to ensure consistency across requirements, diagrams, and implementation.
+Approved decisions within the Accounts & Wallet,
+Ledger, Top-up, Audit Log, and Notifications scope
+are maintained by Hafsa.
+
+Decisions that affect multiple modules must be coordinated
+with the owners of the related modules before final approval.
+
+Decisions owned by other team members remain under
+their respective owners' responsibility.
+
+Any unresolved business rule will be documented and,
+when necessary, clarified with the instructor to ensure
+consistency across requirements, diagrams, and implementation.
+
+Approved decisions must be reflected consistently in the
+requirements, domain diagrams, database schema, and implementation.
 
 ---
 
@@ -957,5 +1106,5 @@ The following six non-functional requirements are measurable. Each requirement i
 | NFR-02 | Performance | The system sustains 100 payments per second for 60 seconds against the mock billers, with fewer than 1% server errors (the error limit is a team assumption). | Load test run against the mock billers. The result (throughput and error rate) is stored in the Phase 2 report. |
 | NFR-03 | Resilience | During a 60-second outage of one biller, 0 payments to the other billers fail because of that outage. A payment to the failing biller becomes Unknown after the 10-second timeout and its money stays held. | Integration test with a mock biller configured to fail or be slow (hard cases 2 and 3), run while payments to the other billers continue. |
 | NFR-04 | Modifiability | Adding a new biller changes 0 files outside the Biller Integration module and configuration. | Hard case 8: the pull request that adds a mock biller, with its `git diff --stat` shown in the report. A review of the ElectroCo v2 change request. |
-| NFR-05 | Auditability | 100% of money movements and admin actions have an audit record with who, when, and why. | A SQL query that returns 0 ledger entries without an audit record, and an automated test that checks this after each payment scenario. |
-| NFR-06 | Testability | At least 70% line coverage on the domain logic, measured in CI. | A coverage report (JaCoCo for Spring Boot) produced by the GitHub Actions pipeline on every push. |
+| NFR-05 | Auditability | 100% of money movements and admin actions have an audit record with who, when, and why. | A SQL query that returns 0 ledger entries without an audit record, and an automated test that checks this after each payment scenario. Test `WalletAdjustmentAuditIntegrationTest.everyKindOfLedgerEntry_shouldHaveAnAuditRecord` creates every kind of ledger entry (hold, release, capture, top-up, commission, refund, adjustment) and checks with SQL that 0 entries have no audit record. |
+| NFR-06 | Testability | At least 70% line coverage on the domain logic, measured in CI. | A coverage report (JaCoCo for Spring Boot) produced by the GitHub Actions pipeline on every push. Enforced in CI: `mvn verify` fails below 70% line coverage (JaCoCo `check`) and the report is uploaded as a build artifact. |
