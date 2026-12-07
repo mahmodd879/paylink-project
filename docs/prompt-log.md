@@ -378,3 +378,36 @@ Applied to `pom.xml` and `ci.yml`. Ran `mvn verify` locally first.
 `mvn verify` locally: BUILD SUCCESS, "All coverage checks have been met" (169 tests). The `h2` test dependency added in Phase 1 is no longer used by the integration tests; to be reviewed with Mahmoud.
 
 **Verdict:** Implemented and tested locally — CI result on the Pull Request still to be confirmed.
+
+---
+
+## 11. REST API Layer for Accounts, Wallet and Top-up (Member 1)
+
+**Date:** 2026-12-07
+**Author:** Member 1 - Hafsa
+**Stage:** REST API and OpenAPI
+**Tool and Model:** Claude (Claude Sonnet 5.5)
+
+**Task:**
+
+Expose the Accounts, Wallet and Top-up services through REST endpoints with validation, one consistent error format, and Swagger/OpenAPI.
+
+**Prompt Summary:**
+
+Pasted the real `AccountService`, `WalletService` and `TopUpService` interfaces and asked for controllers on top of them.
+
+**Summary of AI Answer and Issues Encountered:**
+
+The AI produced controllers, request/response records, an `@RestControllerAdvice` that maps domain exceptions to 400/403/404/409/422, a `PasswordHasher` (PBKDF2) so the raw password is never stored, and MockMvc tests. Review found three problems:
+
+1. The code did not compile: the AI did not say that `spring-boot-starter-validation` and `springdoc-openapi` had to be added to `pom.xml`, nor that `WalletService` needed a new `findWalletId` method.
+2. The application failed to start: the main `application.properties` had no `spring.datasource.*` (only the test one did), so the tests passed while the real application could not run.
+3. The AI sent staff/agent ids in the request body. This is acceptable only because the project has no authentication yet; it must come from the token later.
+
+**Resolution:**
+
+Added the two dependencies and `findWalletId`, copied the datasource settings into the main properties file, and verified the endpoints manually in Swagger UI (201 on registration, 404/409/400 error bodies).
+
+**Verdict:** Fixed — 193 tests pass, `mvn verify` passes the 70% JaCoCo gate, and registration works end to end.
+
+---

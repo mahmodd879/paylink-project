@@ -19,6 +19,8 @@ skinparam linetype ortho
 '    as their corresponding ledger entries. Administrative actions are audited too.
 ' 10. Each notification channel is tracked independently. Retry policy:
 '     one initial attempt plus up to three retries per channel.
+' 11. notification has no foreign keys (payment and customer belong to other modules).
+'     UNIQUE (payment_id, notification_type, channel) makes a duplicate event notify once.
 
 ' ===================== Accounts and Wallet =====================
 entity account_holder {
@@ -26,7 +28,7 @@ entity account_holder {
   --
   * holder_type : VARCHAR(10) // CUSTOMER | AGENT | SYSTEM
   * full_name : VARCHAR(100)
-  * phone : VARCHAR(20) <<UNIQUE>>
+  * phone : VARCHAR(20) <<UNIQUE>> // primary contact
   * status : VARCHAR(10) // ACTIVE | BLOCKED
   blocked_until : TIMESTAMP // velocity rule: blocked 10 min
   * created_at : TIMESTAMP
@@ -35,7 +37,7 @@ entity account_holder {
 entity customer {
   * account_holder_id : UUID <<PK>> <<FK>>
   --
-  * email : VARCHAR(150) <<UNIQUE>> // required; alternative contact channel
+  * email : VARCHAR(150) <<UNIQUE>> // required; additional contact channel (not a replacement for phone)
   * password_hash : VARCHAR(255)
   * verification_level : VARCHAR(10) // BASIC | VERIFIED
 }
@@ -57,7 +59,7 @@ entity staff_user {
 
 entity staff_permission {
   * staff_user_id : UUID <<PK>> <<FK>>
-  * permission_code : VARCHAR(60) <<PK>> // e.g. APPROVE_CUSTOMER_VERIFICATION
+  * permission_code : VARCHAR(60) <<PK>> // VERIFICATION_APPROVE | ACCOUNT_BLOCK
   --
   * granted_at : TIMESTAMP
 }
@@ -261,15 +263,18 @@ entity commission {
 entity notification {
   * id : UUID <<PK>>
   --
-  * customer_id : UUID <<FK>>
-  payment_id : UUID <<FK>>
+  * customer_id : UUID // logical reference, no FK
+  * payment_id : UUID // logical reference, no FK
+  * notification_type : VARCHAR(20) // PAYMENT_COMPLETED | PAYMENT_FAILED
   * channel : VARCHAR(10) // SMS | PUSH | EMAIL; each channel tracked independently
-  * template_code : VARCHAR(40)
-  * status : VARCHAR(12) // PENDING | SENT | UNDELIVERED
+  * message : VARCHAR(500)
+  * status : VARCHAR(12) // PENDING | DELIVERED | UNDELIVERED
   * attempts : INT // initial attempt + up to 3 retries for this channel
   last_error : VARCHAR(255)
   * created_at : TIMESTAMP
-  sent_at : TIMESTAMP
+  * updated_at : TIMESTAMP
+  --
+  UNIQUE (payment_id, notification_type, channel)
 }
 
 entity callback_log {
@@ -290,7 +295,7 @@ entity audit_log {
   * action : VARCHAR(60)
   * entity_type : VARCHAR(40)
   * entity_id : VARCHAR(50)
-  ledger_entry_id : UUID <<FK>> // nullable for administrative actions; set for ledger-entry audit records
+  ledger_entry_id : UUID <<FK>> // set for ledger-entry audit records; NULL for administrative actions and rejected attempts
   * reason : VARCHAR(255)
   details : JSON
   * created_at : TIMESTAMP
@@ -360,8 +365,8 @@ staff_user |o--o{ refund_request : reviews
 refund_request |o--o| ledger_entry : "recorded via"
 
 ' ===================== Notification and Audit Relationships =====================
-customer ||--o{ notification : receives
-payment |o--o{ notification : triggers
+customer ||..o{ notification : "receives (logical, no FK)"
+payment ||..o{ notification : "triggers (logical, no FK)"
 payment ||--o{ callback_log : "receives"
 biller ||--o{ callback_log : "sends"
 ledger_entry |o--o{ audit_log : "is audited by"
@@ -410,6 +415,9 @@ note right of notification
   1 initial attempt + 3 retries.
   One channel failing does not stop
   the other channels or change payment outcome.
+
+  A duplicate event is ignored by
+  UNIQUE (payment_id, notification_type, channel).
 end note
 
 @enduml

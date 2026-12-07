@@ -54,6 +54,8 @@ enum LedgerEntryType {
     HOLD_RELEASE
     REFUND
     COMMISSION
+    FEE_INCOME
+    ADJUSTMENT
 }
 
 enum HoldStatus {
@@ -78,6 +80,30 @@ enum RefundRequestStatus {
     REJECTED
 }
 
+enum AuditActorType {
+    CUSTOMER
+    AGENT
+    STAFF
+    SYSTEM
+}
+
+enum NotificationChannel {
+    SMS
+    EMAIL
+    PUSH
+}
+
+enum NotificationType {
+    PAYMENT_COMPLETED
+    PAYMENT_FAILED
+}
+
+enum NotificationStatus {
+    PENDING
+    DELIVERED
+    UNDELIVERED
+}
+
 ' =========================
 ' Accounts and Wallet
 ' =========================
@@ -87,12 +113,14 @@ package "Accounts & Wallet" {
     abstract class AccountHolder {
         +id: UUID
         +fullName: String
-        +phone: String
+        +phone: String  «primary contact»
         +status: AccountStatus
+        +blockedUntil: DateTime
+        +createdAt: DateTime
     }
 
     class Customer {
-        +email: String
+        +email: String  «additional contact channel»
         +verificationLevel: VerificationLevel
     }
 
@@ -112,7 +140,8 @@ package "Accounts & Wallet" {
         +amount: Decimal
         +balanceBucket: BalanceBucket
         +type: LedgerEntryType
-        +reference: String
+        +createdBy: String
+        +reason: String
         +createdAt: DateTime
     }
 
@@ -122,6 +151,7 @@ package "Accounts & Wallet" {
         +method: TopUpMethod
         +status: TopUpStatus
         +createdAt: DateTime
+        +confirmedAt: DateTime
     }
 }
 
@@ -204,6 +234,56 @@ package "Billers" {
 }
 
 ' =========================
+' Audit and Notifications
+' =========================
+
+package "Audit & Notifications" {
+
+    class AuditLog {
+        +auditLogId: UUID
+        +actorType: AuditActorType
+        +actorId: String
+        +action: String
+        +entityType: String
+        +entityId: String
+        +reason: String
+        +details: Map
+        +createdAt: DateTime
+    }
+
+    class Notification {
+        +notificationId: UUID
+        +paymentId: UUID
+        +customerId: UUID
+        +type: NotificationType
+        +channel: NotificationChannel
+        +message: String
+        +status: NotificationStatus
+        +attempts: int
+        +lastError: String
+        +createdAt: DateTime
+        +updatedAt: DateTime
+    }
+
+    class PaymentCompleted <<event>> {
+        +paymentId: UUID
+        +customerId: UUID
+        +reference: String
+        +amount: Decimal
+        +occurredAt: DateTime
+    }
+
+    class PaymentFailed <<event>> {
+        +paymentId: UUID
+        +customerId: UUID
+        +reference: String
+        +amount: Decimal
+        +reason: String
+        +occurredAt: DateTime
+    }
+}
+
+' =========================
 ' Inheritance
 ' =========================
 
@@ -223,6 +303,8 @@ Agent "0..1" -- "0..*" TopUp : accepts
 
 TopUp "0..*" --> "1" Wallet : credits
 TopUp "1" --> "0..*" LedgerEntry : generates
+
+LedgerEntry "0..1" -- "0..*" LedgerEntry : is corrected by
 
 ' =========================
 ' Payment Relationships
@@ -257,6 +339,18 @@ SupportEmployee "0..1" -- "0..*" RefundRequest : reviews
 RefundRequest "1" --> "0..1" LedgerEntry : records successful refund
 
 ' =========================
+' Audit and Notification Relationships
+' =========================
+
+LedgerEntry "0..1" <-- "0..*" AuditLog : is audited by
+
+Payment ..> PaymentCompleted : publishes
+Payment ..> PaymentFailed : publishes
+PaymentCompleted ..> Notification : triggers
+PaymentFailed ..> Notification : triggers
+Customer "1" .. "0..*" Notification : receives
+
+' =========================
 ' Biller Relationships
 ' =========================
 
@@ -286,6 +380,11 @@ note bottom of LedgerEntry
 
     A hold moves money from AVAILABLE
     to HELD using ledger entries.
+
+    An ADJUSTMENT links to the original
+    entry and never replaces it.
+
+    Every entry has an audit record.
 end note
 
 note bottom of Payment
@@ -304,6 +403,15 @@ note right of RefundRequest
 
     A successfully processed refund
     creates a corresponding ledger entry.
+end note
+
+note bottom of Notification
+    One row per payment event and channel.
+    Each channel is retried independently
+    (1 attempt + 3 retries), then UNDELIVERED.
+
+    A notification failure never changes
+    the payment outcome.
 end note
 
 @enduml

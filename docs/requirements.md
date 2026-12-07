@@ -119,17 +119,18 @@ This section translates the 28 functional requirements from the project brief in
 
 **User Story:**
 
-As a customer, I want to register an account using my name,
-phone number, and email address so that I can access PayLink
-services and remain reachable through an alternative contact
-channel if my phone becomes unavailable.
+As a customer, I want to register an account with my full name
+and phone number, and provide an email address as an additional
+contact channel, so that I can access PayLink services and
+receive notifications on more than one channel.
 
 **Acceptance Criteria:**
 
 **AC-01: Successful Registration**
 
-- **Given** a customer provides a valid full name, phone number,
-  and email address.
+- **Given** a customer provides a valid full name and phone number
+  (the primary account details) and a valid email address
+  (the additional contact channel).
 - **When** the customer submits the registration request.
 - **Then** the system creates a new customer account with a
   Basic verification level and stores the provided contact details.
@@ -145,10 +146,10 @@ channel if my phone becomes unavailable.
 **AC-03: Alternative Contact Information**
 
 - **Given** a customer has a registered email address.
-- **When** a notification is generated and the SMS channel
-  is unavailable.
-- **Then** the system attempts to deliver the notification
-  through the customer's registered email channel.
+- **When** a notification is generated.
+- **Then** the email address is used as one of the notification
+  channels (US-22), delivered independently of SMS, so an SMS
+  failure does not prevent the email from being delivered.
 
 ### 3.2 US-02: Verification Upgrade
 
@@ -182,7 +183,7 @@ from a higher daily payment limit.
 **AC-03: Unauthorized Verification Approval**
 
 - **Given** a user does not have the dedicated verification
-  approval permission.
+  approval permission (`VERIFICATION_APPROVE`).
 - **When** the user attempts to approve a verification upgrade.
 - **Then** the system rejects the operation and records
   the unauthorized administrative action.
@@ -790,6 +791,19 @@ As a support employee, I want to block and unblock customer accounts so that I c
 - **When** a support employee submits an unblock request.
 - **Then** the system unblocks the selected account.
 
+**AC-03: Unauthorized Block or Unblock**
+
+- **Given** a user does not have the `ACCOUNT_BLOCK` permission.
+- **When** the user attempts to block or unblock an account.
+- **Then** the system rejects the operation, leaves the account
+  unchanged, and records the rejected attempt in the audit log.
+
+**AC-04: Reason Required**
+
+- **Given** a support employee blocks or unblocks an account.
+- **When** the request has no reason.
+- **Then** the system rejects the request with a validation error.
+
 ### 3.22 US-22: Payment Completion and Failure Notifications
 
 **Requirement:** FR-22  
@@ -1016,10 +1030,10 @@ During the requirements analysis, several details were identified as unclear or 
 
 | ID | Area | Question / Ambiguity | Proposed Decision | Status |
 |---|---|---|---|---|
-| Q-01 | Customer Registration | What information is required to register a customer? | Require a full name, phone number, and email address. The email address serves as an alternative contact channel if the customer's phone becomes unavailable. Email format validation is required; email ownership verification is a separate concern. | Approved (Hafsa) |
-| Q-02 | Verification | Who approves a customer's verification upgrade? | An authorized Support Employee with dedicated verification approval permission approves or rejects the upgrade. Every approval decision is recorded in the audit log. | Approved (Hafsa) |
+| Q-01 | Customer Registration | What information is required to register a customer? | Full name and phone number are the primary account details. An email address is also required at registration and is used as an additional contact channel (one of the independent notification channels, US-22), not as a replacement for the phone. Email format validation is required; email ownership verification is a separate concern. | Approved (Hafsa) |
+| Q-02 | Verification | Who approves a customer's verification upgrade? | An authorized Support Employee with dedicated verification approval permission approves or rejects the upgrade. Every approval decision is recorded in the audit log. Permission codes: `VERIFICATION_APPROVE` (verification upgrade) and `ACCOUNT_BLOCK` (block and unblock). | Approved (Hafsa) |
 | Q-03 | Daily Limits | Does the daily payment limit include service fees? | Count the total amount deducted from the wallet, including service fees, toward the daily limit. This proposal requires team confirmation. | Pending |
-| Q-04 | Wallet Top-up | Are there minimum, maximum, or daily limits for wallet top-ups? | Treat top-up limits separately from bill payment limits. Top-up limits are configurable; their numerical values remain to be agreed upon. | Approved (Hafsa - policy; values pending) |
+| Q-04 | Wallet Top-up | Are there minimum, maximum, or daily limits for wallet top-ups? | Treat top-up limits separately from bill payment limits. Top-up limits are configurable; their numerical values remain to be agreed upon. | Approved (Hafsa - policy). Implemented defaults: minimum 10.00 EGP and maximum 10,000.00 EGP, configurable (`paylink.topup.min-amount`, `paylink.topup.max-amount`); values pending team confirmation. |
 | Q-05 | Agent Cash | How does the system confirm that an agent has received the customer's cash? | Credit the customer's wallet only after the agent explicitly confirms receiving the cash. Failed or unconfirmed top-ups must not change the wallet balance. | Approved (Hafsa) |
 | Q-06 | Refund | How can completed payments be refunded if Completed is a final payment state? | Consider managing completed-payment refunds through a separate refund record and approval process without changing the original payment state. Confirm this approach with the instructor. | Pending |
 | Q-07 | Unknown Payments | What happens if a payment remains Unknown after all three retries? | Keep the funds held and wait for reconciliation. Do not issue an automatic refund while the payment outcome remains uncertain. | Defined by brief |
@@ -1032,7 +1046,8 @@ During the requirements analysis, several details were identified as unclear or 
 | Q-14 | Payment | Can a customer pay part of a bill? | No. The payment must equal the inquiry total. AquaCo also rejects payments above the bill amount. | Proposed |
 | Q-15 | Wallet / Hold | The balance is the sum of ledger entries, so how is the held balance represented? | Each ledger entry has a bucket (AVAILABLE or HELD). A hold is a pair of entries: minus from AVAILABLE and plus to HELD. Both balances are sums over the ledger. Ledger entries are immutable and financial operations are recorded transactionally. | Approved (Hafsa) |
 | Q-16 | Life Cycle | The brief says Refunded is final and Failed leads to Refunded, while Q-06 discusses refunding Completed payments. | Failed to Refunded means the hold was released (a state change). A refund of a Completed payment (FR-27, Could) uses a separate refund record and does not change the original payment state. Clarifies Q-06. | Proposed |
-| Q-17 | Ledger Corrections | How should incorrectly recorded financial movements be corrected? | Introduce an ADJUSTMENT ledger entry linked to the original ledger entry. Corrections require authorization and a documented reason, and must not modify or delete existing ledger entries or cause a negative available wallet balance. The correction and its audit record must be saved transactionally. | Approved (Hafsa) |
+| Q-17 | Ledger Corrections | How should incorrectly recorded financial movements be corrected? | Introduce an ADJUSTMENT ledger entry linked to the original ledger entry. Corrections require authorization and a documented reason, and must not modify or delete existing ledger entries or cause a negative available wallet balance. The correction and its audit record must be saved transactionally. A rejected correction is recorded in the audit log (action `WALLET_ADJUSTMENT_REJECTED`) with the actor and the reason, even though the correction itself is rolled back. | Approved (Hafsa) |
+| Q-18 | Security | Phase 2 has no login. How are staff and agent actions identified? | Authentication is out of scope for Phase 2. Staff and agent ids are sent in the request and checked against the database permissions; they must come from an authenticated token when authentication is added. | Proposed |
 
 ### 4.1 Decision Management
 
@@ -1091,5 +1106,5 @@ The following six non-functional requirements are measurable. Each requirement i
 | NFR-02 | Performance | The system sustains 100 payments per second for 60 seconds against the mock billers, with fewer than 1% server errors (the error limit is a team assumption). | Load test run against the mock billers. The result (throughput and error rate) is stored in the Phase 2 report. |
 | NFR-03 | Resilience | During a 60-second outage of one biller, 0 payments to the other billers fail because of that outage. A payment to the failing biller becomes Unknown after the 10-second timeout and its money stays held. | Integration test with a mock biller configured to fail or be slow (hard cases 2 and 3), run while payments to the other billers continue. |
 | NFR-04 | Modifiability | Adding a new biller changes 0 files outside the Biller Integration module and configuration. | Hard case 8: the pull request that adds a mock biller, with its `git diff --stat` shown in the report. A review of the ElectroCo v2 change request. |
-| NFR-05 | Auditability | 100% of money movements and admin actions have an audit record with who, when, and why. | A SQL query that returns 0 ledger entries without an audit record, and an automated test that checks this after each payment scenario. |
-| NFR-06 | Testability | At least 70% line coverage on the domain logic, measured in CI. | A coverage report (JaCoCo for Spring Boot) produced by the GitHub Actions pipeline on every push. |
+| NFR-05 | Auditability | 100% of money movements and admin actions have an audit record with who, when, and why. | A SQL query that returns 0 ledger entries without an audit record, and an automated test that checks this after each payment scenario. Test `WalletAdjustmentAuditIntegrationTest.everyKindOfLedgerEntry_shouldHaveAnAuditRecord` creates every kind of ledger entry (hold, release, capture, top-up, commission, refund, adjustment) and checks with SQL that 0 entries have no audit record. |
+| NFR-06 | Testability | At least 70% line coverage on the domain logic, measured in CI. | A coverage report (JaCoCo for Spring Boot) produced by the GitHub Actions pipeline on every push. Enforced in CI: `mvn verify` fails below 70% line coverage (JaCoCo `check`) and the report is uploaded as a build artifact. |
