@@ -8,10 +8,10 @@ public class FixedFeeStrategy {
     private final BigDecimal fee;
 
     public FixedFeeStrategy(BigDecimal fee) {
-        this.fee = fee;
+        this.fee = fee.setScale(2, RoundingMode.HALF_UP);
     }
 
     public BigDecimal calculate(BigDecimal amount) {
-        return fee.setScale(2, RoundingMode.HALF_UP);
+        return fee;
     }
 }
