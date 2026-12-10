@@ -17,6 +17,7 @@ class BillInquiryTest {
 
     private static final UUID CUSTOMER_ID = UUID.randomUUID();
     private static final UUID SERVICE_ID = UUID.randomUUID();
+    private static final String PROVIDER_REFERENCE = "PROV-1";
     private static final LocalDateTime CREATED_AT =
             LocalDateTime.of(2026, 12, 10, 10, 0);
     private static final LocalDateTime EXPIRES_AT =
@@ -33,6 +34,7 @@ class BillInquiryTest {
                         new BigDecimal("5.00"),
                         new BigDecimal("205.00")
                 ),
+                PROVIDER_REFERENCE,
                 CREATED_AT,
                 EXPIRES_AT
         );
@@ -46,6 +48,7 @@ class BillInquiryTest {
         assertEquals(BillInquiryStatus.ACTIVE, inquiry.getStatus());
         assertEquals(CUSTOMER_ID, inquiry.getCustomerId());
         assertEquals(SERVICE_ID, inquiry.getServiceId());
+        assertEquals(PROVIDER_REFERENCE, inquiry.getProviderReference());
         assertEquals(0, new BigDecimal("205.00")
                 .compareTo(inquiry.getTotalAmount()));
     }
@@ -65,6 +68,7 @@ class BillInquiryTest {
                                 new BigDecimal("5.00"),
                                 new BigDecimal("205.00")
                         ),
+                        PROVIDER_REFERENCE,
                         CREATED_AT,
                         CREATED_AT
                 )
@@ -87,6 +91,7 @@ class BillInquiryTest {
                         new BigDecimal("5.00"),
                         new BigDecimal("205.00")
                 ),
+                PROVIDER_REFERENCE,
                 CREATED_AT,
                 EXPIRES_AT
         );

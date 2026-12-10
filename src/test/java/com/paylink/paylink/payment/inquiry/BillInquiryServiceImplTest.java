@@ -100,6 +100,7 @@ class BillInquiryServiceImplTest {
         assertEquals(BillInquiryStatus.ACTIVE, inquiry.getStatus());
         assertEquals(customerId, inquiry.getCustomerId());
         assertEquals(catalog.serviceId(), inquiry.getServiceId());
+        assertEquals("PROV-1", inquiry.getProviderReference());
         assertEquals(0, new BigDecimal("205.00")
                 .compareTo(inquiry.getTotalAmount()));
         assertEquals(

@@ -1,0 +1,436 @@
+package com.paylink.paylink.payment;
+
+import com.paylink.paylink.payment.inquiry.BillAmounts;
+import com.paylink.paylink.payment.inquiry.BillInquiry;
+import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
+import com.paylink.paylink.payment.inquiry.BillInquiryStatus;
+import com.paylink.paylink.payment.port.BillPaymentCommand;
+import com.paylink.paylink.payment.port.BillPaymentResult;
+import com.paylink.paylink.payment.port.BillPaymentStatus;
+import com.paylink.paylink.payment.port.BillerKey;
+import com.paylink.paylink.payment.port.BillerTimeoutException;
+import com.paylink.paylink.payment.port.fake.FakeBillerCatalogPort;
+import com.paylink.paylink.payment.port.fake.FakeBillerPort;
+import com.paylink.paylink.payment.port.fake.FakeFraudPort;
+import com.paylink.paylink.payment.port.fake.FakeWalletPort;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class PaymentServiceImplTest {
+
+    private static final UUID CUSTOMER_ID = UUID.randomUUID();
+    private static final UUID WALLET_ID = UUID.randomUUID();
+    private static final UUID AGENT_ID = UUID.randomUUID();
+    private static final UUID SERVICE_ID = UUID.randomUUID();
+    private static final UUID INQUIRY_ID = UUID.randomUUID();
+    private static final String IDEMPOTENCY_KEY = "idem-1";
+    private static final String PROVIDER_REFERENCE = "PROV-1";
+    private static final BillerKey BILLER_KEY =
+            new BillerKey("ELECTRO", "ELECTRICITY");
+    private static final BigDecimal BILL = new BigDecimal("200.00");
+    private static final BigDecimal FEE = new BigDecimal("5.00");
+    private static final BigDecimal TOTAL = new BigDecimal("205.00");
+    private static final LocalDateTime CREATED_AT =
+            LocalDateTime.of(2026, 12, 10, 10, 0);
+
+    private final FakeBillerCatalogPort catalog =
+            new FakeBillerCatalogPort().withServiceId(SERVICE_ID);
+    private final FakeBillerPort biller = new FakeBillerPort();
+    private final FakeFraudPort fraud = new FakeFraudPort();
+    private final FakeWalletPort wallet =
+            new FakeWalletPort(WALLET_ID, new BigDecimal("1000.00"));
+    private final BillInquiryRepository inquiries =
+            mock(BillInquiryRepository.class);
+    private final PaymentRepository payments =
+            mock(PaymentRepository.class);
+    private final PaymentStatusHistoryRepository history =
+            mock(PaymentStatusHistoryRepository.class);
+    private final Clock clock = Clock.fixed(
+            Instant.parse("2026-12-10T10:00:00Z"),
+            ZoneOffset.UTC
+    );
+    private final Map<String, Payment> store = new HashMap<>();
+
+    private PaymentServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+
+        when(payments.save(any(Payment.class))).thenAnswer(invocation -> {
+            Payment payment = invocation.getArgument(0);
+            store.put(storeKey(payment.getCustomerId(),
+                    payment.getIdempotencyKey()), payment);
+            return payment;
+        });
+
+        when(payments.findByCustomerIdAndIdempotencyKey(any(), any()))
+                .thenAnswer(invocation -> Optional.ofNullable(
+                        store.get(storeKey(
+                                invocation.getArgument(0),
+                                invocation.getArgument(1)
+                        ))
+                ));
+
+        when(history.save(any(PaymentStatusHistory.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(activeInquiry()));
+
+        service = new PaymentServiceImpl(
+                inquiries,
+                catalog,
+                fraud,
+                wallet,
+                biller,
+                payments,
+                history,
+                clock
+        );
+    }
+
+    private static String storeKey(Object customerId, Object key) {
+        return customerId + "|" + key;
+    }
+
+    private BillAmounts amounts() {
+        return new BillAmounts(BILL, FEE, TOTAL);
+    }
+
+    private BillInquiry activeInquiry() {
+        return new BillInquiry(
+                INQUIRY_ID,
+                CUSTOMER_ID,
+                SERVICE_ID,
+                Map.of("meter", "123"),
+                amounts(),
+                PROVIDER_REFERENCE,
+                CREATED_AT,
+                CREATED_AT.plusMinutes(5)
+        );
+    }
+
+    private PaymentRequest request() {
+        return new PaymentRequest(
+                CUSTOMER_ID,
+                WALLET_ID,
+                AGENT_ID,
+                INQUIRY_ID,
+                BILLER_KEY,
+                IDEMPOTENCY_KEY
+        );
+    }
+
+    private void billerSucceeds() {
+        biller.respondToPaymentWith(new BillPaymentResult(
+                PROVIDER_REFERENCE,
+                BillPaymentStatus.SUCCESS,
+                "ok"
+        ));
+    }
+
+    private List<PaymentState> recordedStates() {
+        ArgumentCaptor<PaymentStatusHistory> captor =
+                ArgumentCaptor.forClass(PaymentStatusHistory.class);
+        verify(history, atLeastOnce()).save(captor.capture());
+
+        return captor.getAllValues().stream()
+                .map(PaymentStatusHistory::getToStatus)
+                .toList();
+    }
+
+    @Test
+    void pay_success_capturesTheHoldAndCompletes() {
+
+        billerSucceeds();
+
+        PaymentView view = service.pay(request());
+
+        assertEquals(PaymentState.COMPLETED, view.state());
+        assertEquals(0, new BigDecimal("795.00").compareTo(
+                wallet.getBalances(WALLET_ID).availableBalance()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(
+                wallet.getBalances(WALLET_ID).heldBalance()));
+        assertEquals(1, wallet.capturedHolds().size());
+
+        assertEquals(1, biller.payments().size());
+        BillPaymentCommand command = biller.payments().get(0);
+        assertEquals(PROVIDER_REFERENCE, command.providerReference());
+        assertEquals(view.reference(), command.paymentReference());
+        assertEquals(0, BILL.compareTo(command.amount()));
+
+        assertEquals(1, fraud.requests().size());
+        assertEquals(0, TOTAL.compareTo(fraud.requests().get(0).amount()));
+
+        assertEquals(
+                List.of(
+                        PaymentState.INITIATED,
+                        PaymentState.FUNDS_HELD,
+                        PaymentState.SENT_TO_BILLER,
+                        PaymentState.COMPLETED
+                ),
+                recordedStates()
+        );
+    }
+
+    @Test
+    void pay_marksTheInquiryAsUsed() {
+
+        billerSucceeds();
+        BillInquiry inquiry = activeInquiry();
+        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(inquiry));
+
+        service.pay(request());
+
+        assertEquals(BillInquiryStatus.USED, inquiry.getStatus());
+    }
+
+    @Test
+    void pay_replaysSameIdempotencyKeyWithoutDoubleCharging() {
+
+        billerSucceeds();
+
+        PaymentView first = service.pay(request());
+        PaymentView second = service.pay(request());
+
+        assertEquals(first.paymentId(), second.paymentId());
+        assertEquals(PaymentState.COMPLETED, second.state());
+        assertEquals(1, biller.payments().size());
+        assertEquals(1, wallet.capturedHolds().size());
+    }
+
+    @Test
+    void pay_sameKeyWithDifferentRequest_isRejected() {
+
+        store.put(
+                storeKey(CUSTOMER_ID, IDEMPOTENCY_KEY),
+                new Payment(
+                        UUID.randomUUID(),
+                        "PAY-OLD",
+                        IDEMPOTENCY_KEY,
+                        "another-hash",
+                        CUSTOMER_ID,
+                        WALLET_ID,
+                        AGENT_ID,
+                        SERVICE_ID,
+                        INQUIRY_ID,
+                        amounts(),
+                        CREATED_AT
+                )
+        );
+
+        assertThrows(
+                IdempotencyConflictException.class,
+                () -> service.pay(request())
+        );
+
+        assertEquals(0, biller.payments().size());
+        assertEquals(0, wallet.capturedHolds().size());
+    }
+
+    @Test
+    void pay_fraudRejects_rejectsWithoutHolding() {
+
+        fraud.reject("velocity");
+
+        PaymentView view = service.pay(request());
+
+        assertEquals(PaymentState.REJECTED, view.state());
+        assertEquals("velocity", view.failureReason());
+        assertEquals(0, biller.payments().size());
+        assertEquals(0, wallet.capturedHolds().size());
+        assertEquals(0, wallet.releasedHolds().size());
+        assertEquals(0, new BigDecimal("1000.00").compareTo(
+                wallet.getBalances(WALLET_ID).availableBalance()));
+        assertEquals(
+                List.of(PaymentState.INITIATED, PaymentState.REJECTED),
+                recordedStates()
+        );
+    }
+
+    @Test
+    void pay_insufficientFunds_rejectsWithoutCallingTheBiller() {
+
+        FakeWalletPort poorWallet =
+                new FakeWalletPort(WALLET_ID, new BigDecimal("10.00"));
+        PaymentServiceImpl poorService = new PaymentServiceImpl(
+                inquiries,
+                catalog,
+                fraud,
+                poorWallet,
+                biller,
+                payments,
+                history,
+                clock
+        );
+
+        PaymentView view = poorService.pay(request());
+
+        assertEquals(PaymentState.REJECTED, view.state());
+        assertEquals(0, biller.payments().size());
+        assertEquals(0, poorWallet.capturedHolds().size());
+        assertEquals(0, new BigDecimal("10.00").compareTo(
+                poorWallet.getBalances(WALLET_ID).availableBalance()));
+    }
+
+    @Test
+    void pay_billerRefuses_releasesTheHoldAndRefunds() {
+
+        biller.respondToPaymentWith(new BillPaymentResult(
+                PROVIDER_REFERENCE,
+                BillPaymentStatus.REFUSED,
+                "account closed"
+        ));
+
+        PaymentView view = service.pay(request());
+
+        assertEquals(PaymentState.REFUNDED, view.state());
+        assertEquals("account closed", view.failureReason());
+        assertEquals(1, wallet.releasedHolds().size());
+        assertEquals(0, wallet.capturedHolds().size());
+        assertEquals(0, new BigDecimal("1000.00").compareTo(
+                wallet.getBalances(WALLET_ID).availableBalance()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(
+                wallet.getBalances(WALLET_ID).heldBalance()));
+        assertEquals(
+                List.of(
+                        PaymentState.INITIATED,
+                        PaymentState.FUNDS_HELD,
+                        PaymentState.SENT_TO_BILLER,
+                        PaymentState.FAILED,
+                        PaymentState.REFUNDED
+                ),
+                recordedStates()
+        );
+    }
+
+    @Test
+    void pay_billerTimesOut_keepsTheFundsHeld() {
+
+        biller.failPaymentWith(new BillerTimeoutException("no answer"));
+
+        PaymentView view = service.pay(request());
+
+        assertEquals(PaymentState.UNKNOWN, view.state());
+        assertEquals(0, new BigDecimal("795.00").compareTo(
+                wallet.getBalances(WALLET_ID).availableBalance()));
+        assertEquals(0, TOTAL.compareTo(
+                wallet.getBalances(WALLET_ID).heldBalance()));
+        assertEquals(0, wallet.releasedHolds().size());
+        assertEquals(0, wallet.capturedHolds().size());
+    }
+
+    @Test
+    void pay_billerUnknownStatus_keepsTheFundsHeld() {
+
+        biller.respondToPaymentWith(new BillPaymentResult(
+                PROVIDER_REFERENCE,
+                BillPaymentStatus.UNKNOWN,
+                null
+        ));
+
+        PaymentView view = service.pay(request());
+
+        assertEquals(PaymentState.UNKNOWN, view.state());
+        assertEquals(0, TOTAL.compareTo(
+                wallet.getBalances(WALLET_ID).heldBalance()));
+        assertEquals(0, wallet.releasedHolds().size());
+    }
+
+    @Test
+    void pay_expiredInquiry_isRejected() {
+
+        BillInquiry expired = new BillInquiry(
+                INQUIRY_ID,
+                CUSTOMER_ID,
+                SERVICE_ID,
+                Map.of("meter", "123"),
+                amounts(),
+                PROVIDER_REFERENCE,
+                CREATED_AT.minusMinutes(10),
+                CREATED_AT.minusMinutes(5)
+        );
+        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(expired));
+
+        assertThrows(
+                InquiryNotPayableException.class,
+                () -> service.pay(request())
+        );
+
+        assertEquals(BillInquiryStatus.EXPIRED, expired.getStatus());
+        verify(payments, never()).save(any(Payment.class));
+        assertEquals(0, biller.payments().size());
+    }
+
+    @Test
+    void pay_usedInquiry_isRejected() {
+
+        BillInquiry used = activeInquiry();
+        used.markUsed();
+        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(used));
+
+        assertThrows(
+                InquiryNotPayableException.class,
+                () -> service.pay(request())
+        );
+
+        verify(payments, never()).save(any(Payment.class));
+        assertEquals(0, biller.payments().size());
+    }
+
+    @Test
+    void pay_unknownInquiry_isRejected() {
+
+        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.empty());
+
+        assertThrows(
+                InquiryNotPayableException.class,
+                () -> service.pay(request())
+        );
+
+        verify(payments, never()).save(any(Payment.class));
+        assertEquals(0, biller.payments().size());
+    }
+
+    @Test
+    void pay_serviceMismatch_isRejectedBeforeHolding() {
+
+        catalog.withServiceId(UUID.randomUUID());
+
+        assertThrows(
+                InquiryNotPayableException.class,
+                () -> service.pay(request())
+        );
+
+        assertEquals(0, biller.payments().size());
+        assertEquals(0, wallet.capturedHolds().size());
+        assertEquals(0, new BigDecimal("1000.00").compareTo(
+                wallet.getBalances(WALLET_ID).availableBalance()));
+    }
+}
