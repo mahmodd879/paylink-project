@@ -1,5 +1,6 @@
 package com.paylink.paylink.payment.inquiry;
 
+import com.paylink.paylink.payment.PaymentProperties;
 import com.paylink.paylink.payment.port.BillInquiryCommand;
 import com.paylink.paylink.payment.port.BillInquiryResult;
 import com.paylink.paylink.payment.port.BillerCatalogPort;
@@ -21,22 +22,22 @@ import java.util.UUID;
  */
 public class BillInquiryServiceImpl implements BillInquiryService {
 
-    static final Duration INQUIRY_VALIDITY = Duration.ofMinutes(5);
-
     private final BillerCatalogPort catalog;
     private final BillerPort billerPort;
     private final FeePort feePort;
     private final BillInquiryRepository repository;
+    private final Duration inquiryValidity;
     private final Clock clock;
 
     public BillInquiryServiceImpl(
             BillerCatalogPort catalog,
             BillerPort billerPort,
             FeePort feePort,
-            BillInquiryRepository repository
+            BillInquiryRepository repository,
+            PaymentProperties properties
     ) {
         this(catalog, billerPort, feePort, repository,
-                Clock.systemDefaultZone());
+                properties.getInquiryValidity(), Clock.systemDefaultZone());
     }
 
     BillInquiryServiceImpl(
@@ -44,12 +45,14 @@ public class BillInquiryServiceImpl implements BillInquiryService {
             BillerPort billerPort,
             FeePort feePort,
             BillInquiryRepository repository,
+            Duration inquiryValidity,
             Clock clock
     ) {
         this.catalog = catalog;
         this.billerPort = billerPort;
         this.feePort = feePort;
         this.repository = repository;
+        this.inquiryValidity = inquiryValidity;
         this.clock = clock;
     }
 
@@ -78,7 +81,7 @@ public class BillInquiryServiceImpl implements BillInquiryService {
         );
 
         LocalDateTime createdAt = LocalDateTime.now(clock);
-        LocalDateTime expiresAt = createdAt.plus(INQUIRY_VALIDITY);
+        LocalDateTime expiresAt = createdAt.plus(inquiryValidity);
 
         BillInquiry inquiry = new BillInquiry(
                 UUID.randomUUID(),

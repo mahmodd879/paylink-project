@@ -13,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -44,6 +45,7 @@ class BillInquiryServiceImplTest {
                     biller,
                     fees,
                     repository,
+                    Duration.ofMinutes(5),
                     clock
             );
 
@@ -103,6 +105,30 @@ class BillInquiryServiceImplTest {
         assertEquals(
                 LocalDateTime.of(2026, 12, 10, 10, 5),
                 inquiry.getExpiresAt()
+        );
+    }
+
+    @Test
+    void inquire_usesConfiguredValidity() {
+
+        BillInquiryServiceImpl twoMinuteService =
+                new BillInquiryServiceImpl(
+                        catalog,
+                        biller,
+                        fees,
+                        repository,
+                        Duration.ofMinutes(2),
+                        clock
+                );
+
+        respondWithBill(new BigDecimal("200.00"));
+        fees.withFee(new BigDecimal("5.00"));
+
+        BillInquiryView view = twoMinuteService.inquire(request());
+
+        assertEquals(
+                LocalDateTime.of(2026, 12, 10, 10, 2),
+                view.expiresAt()
         );
     }
 
