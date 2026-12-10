@@ -93,6 +93,7 @@ public class BillInquiryServiceImpl implements BillInquiryService {
                         fee.fee(),
                         fee.total()
                 ),
+                bill.providerReference(),
                 createdAt,
                 expiresAt
         );

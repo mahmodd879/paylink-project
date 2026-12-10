@@ -71,6 +71,9 @@ public class BillInquiry {
     )
     private BigDecimal totalAmount;
 
+    @Column(name = "provider_reference", length = 60)
+    private String providerReference;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 10)
     private BillInquiryStatus status;
@@ -91,6 +94,7 @@ public class BillInquiry {
             UUID serviceId,
             Map<String, String> inputValues,
             BillAmounts amounts,
+            String providerReference,
             LocalDateTime createdAt,
             LocalDateTime expiresAt
     ) {
@@ -105,6 +109,17 @@ public class BillInquiry {
         this.billAmount = checked.billAmount();
         this.serviceFee = checked.serviceFee();
         this.totalAmount = checked.totalAmount();
+
+        this.providerReference = Objects.requireNonNull(
+                providerReference,
+                "providerReference"
+        );
+
+        if (providerReference.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Provider reference cannot be blank"
+            );
+        }
 
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.expiresAt = Objects.requireNonNull(expiresAt, "expiresAt");
@@ -166,6 +181,10 @@ public class BillInquiry {
 
     public BigDecimal getTotalAmount() {
         return totalAmount;
+    }
+
+    public String getProviderReference() {
+        return providerReference;
     }
 
     public BillInquiryStatus getStatus() {
