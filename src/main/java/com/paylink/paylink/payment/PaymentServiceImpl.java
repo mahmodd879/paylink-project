@@ -108,22 +108,13 @@ public class PaymentServiceImpl implements PaymentService {
         inquiry.markUsed();
         inquiries.save(inquiry);
 
-        Payment payment = new Payment(
-                UUID.randomUUID(),
-                newReference(),
-                request.idempotencyKey(),
-                requestHash,
-                request.customerId(),
-                request.walletId(),
-                request.agentId(),
-                inquiry.getServiceId(),
-                inquiry.getInquiryId(),
+        Payment payment = createPayment(
+                request,
+                inquiry,
                 amounts,
+                requestHash,
                 now
         );
-
-        payments.save(payment);
-        record(payment, null, "Payment initiated", now);
 
         FraudDecision decision = fraud.check(new FraudCheckRequest(
                 request.customerId(),
@@ -210,6 +201,32 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         return inquiry;
+    }
+
+    private Payment createPayment(
+            PaymentRequest request,
+            BillInquiry inquiry,
+            BillAmounts amounts,
+            String requestHash,
+            LocalDateTime now
+    ) {
+        Payment payment = new Payment(
+                UUID.randomUUID(),
+                newReference(),
+                request.idempotencyKey(),
+                requestHash,
+                request.customerId(),
+                request.walletId(),
+                request.agentId(),
+                inquiry.getServiceId(),
+                inquiry.getInquiryId(),
+                amounts,
+                now
+        );
+
+        payments.save(payment);
+        record(payment, null, "Payment initiated", now);
+        return payment;
     }
 
     private void holdFunds(
