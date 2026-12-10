@@ -15,6 +15,7 @@ public class FakeFeePort implements FeePort {
 
     private BigDecimal fee = BigDecimal.ZERO;
     private BigDecimal commissionRate = DEFAULT_COMMISSION_RATE;
+    private RuntimeException failure;
 
     public FakeFeePort withFee(BigDecimal fee) {
         this.fee = fee;
@@ -26,8 +27,17 @@ public class FakeFeePort implements FeePort {
         return this;
     }
 
+    public FakeFeePort failWith(RuntimeException failure) {
+        this.failure = failure;
+        return this;
+    }
+
     @Override
     public FeeBreakdown calculateFee(BillerKey biller, BigDecimal amount) {
+        if (failure != null) {
+            throw failure;
+        }
+
         return new FeeBreakdown(fee, amount.add(fee));
     }
 
