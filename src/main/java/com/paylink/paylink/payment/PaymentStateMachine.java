@@ -21,9 +21,10 @@ import java.util.Set;
  */
 public class PaymentStateMachine {
 
-    private static final Map<PaymentState, Set<PaymentState>> TRANSITIONS;
+    private static final Map<PaymentState, Set<PaymentState>> TRANSITIONS =
+            buildTransitions();
 
-    static {
+    private static Map<PaymentState, Set<PaymentState>> buildTransitions() {
         Map<PaymentState, Set<PaymentState>> transitions =
                 new EnumMap<>(PaymentState.class);
 
@@ -59,12 +60,12 @@ public class PaymentStateMachine {
         transitions.put(PaymentState.REJECTED, EnumSet.noneOf(PaymentState.class));
         transitions.put(PaymentState.REFUNDED, EnumSet.noneOf(PaymentState.class));
 
-        TRANSITIONS = Collections.unmodifiableMap(transitions);
+        return Collections.unmodifiableMap(transitions);
     }
 
     /** Returns the states reachable from {@code from}; empty for final states. */
     public Set<PaymentState> allowedTargets(PaymentState from) {
-        return EnumSet.copyOf(TRANSITIONS.get(from));
+        return Collections.unmodifiableSet(TRANSITIONS.get(from));
     }
 
     /** Tells whether {@code from} may legally move to {@code to}. */
