@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Objects;
 
-public class TieredFeeStrategy {
+public class TieredFeeStrategy implements FeeStrategy {
 
     private final BigDecimal threshold;
     private final BigDecimal lowFee;
@@ -17,7 +17,8 @@ public class TieredFeeStrategy {
         this.highFee = Objects.requireNonNull(highFee, "highFee must not be null")
                 .setScale(2, RoundingMode.HALF_UP);
     }
-
+    
+    @Override
     public BigDecimal calculate(BigDecimal amount) {
         return amount.compareTo(threshold) <= 0 ? lowFee : highFee;
     }
