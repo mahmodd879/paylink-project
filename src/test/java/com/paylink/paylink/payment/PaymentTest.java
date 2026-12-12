@@ -176,4 +176,37 @@ class PaymentTest {
                 )
         );
     }
+
+    @Test
+    void markUnknown_keepsTheFirstUnknownTime() {
+
+        Payment payment = sentToBiller();
+
+        payment.markUnknown("timeout", CREATED_AT);
+        assertEquals(CREATED_AT, payment.getUnknownAt());
+
+        payment.markUnknown("still unknown", CREATED_AT.plusMinutes(5));
+        assertEquals(CREATED_AT, payment.getUnknownAt());
+    }
+
+    @Test
+    void advanceRetry_incrementsTheCounter() {
+
+        Payment payment = sentToBiller();
+        payment.markUnknown("timeout", CREATED_AT);
+
+        payment.advanceRetry();
+        payment.advanceRetry();
+
+        assertEquals(2, payment.getRetryCount());
+    }
+
+    @Test
+    void advanceRetry_isOnlyAllowedWhileUnknown() {
+
+        assertThrows(
+                InvalidPaymentTransitionException.class,
+                () -> payment().advanceRetry()
+        );
+    }
 }
