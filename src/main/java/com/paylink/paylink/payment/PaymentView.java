@@ -27,4 +27,21 @@ public record PaymentView(
         Objects.requireNonNull(totalAmount, "totalAmount");
         Objects.requireNonNull(createdAt, "createdAt");
     }
+
+    /** Projects a payment entity onto the response returned to callers. */
+    public static PaymentView from(Payment payment) {
+        Objects.requireNonNull(payment, "payment");
+
+        return new PaymentView(
+                payment.getPaymentId(),
+                payment.getReference(),
+                payment.getState(),
+                payment.getBillAmount(),
+                payment.getServiceFee(),
+                payment.getTotalAmount(),
+                payment.getFailureReason(),
+                payment.getBillerReference(),
+                payment.getCreatedAt()
+        );
+    }
 }

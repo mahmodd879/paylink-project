@@ -180,11 +180,9 @@ public class PaymentRetryServiceImpl implements PaymentRetryService {
             String reason,
             LocalDateTime now
     ) {
-        history.save(new PaymentStatusHistory(
-                UUID.randomUUID(),
-                payment.getPaymentId(),
+        history.save(PaymentStatusHistory.of(
+                payment,
                 from,
-                payment.getState(),
                 reason,
                 CHANGED_BY_SYSTEM,
                 now
@@ -192,16 +190,6 @@ public class PaymentRetryServiceImpl implements PaymentRetryService {
     }
 
     private PaymentView view(Payment payment) {
-        return new PaymentView(
-                payment.getPaymentId(),
-                payment.getReference(),
-                payment.getState(),
-                payment.getBillAmount(),
-                payment.getServiceFee(),
-                payment.getTotalAmount(),
-                payment.getFailureReason(),
-                payment.getBillerReference(),
-                payment.getCreatedAt()
-        );
+        return PaymentView.from(payment);
     }
 }

@@ -69,6 +69,27 @@ public class PaymentStatusHistory {
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
     }
 
+    /** Builds the history row for a payment transition. */
+    public static PaymentStatusHistory of(
+            Payment payment,
+            PaymentState fromStatus,
+            String reason,
+            String changedBy,
+            LocalDateTime createdAt
+    ) {
+        Objects.requireNonNull(payment, "payment");
+
+        return new PaymentStatusHistory(
+                UUID.randomUUID(),
+                payment.getPaymentId(),
+                fromStatus,
+                payment.getState(),
+                reason,
+                changedBy,
+                createdAt
+        );
+    }
+
     public UUID getHistoryId() {
         return historyId;
     }
