@@ -136,7 +136,7 @@ class PaymentRetryServiceImplTest {
         assertEquals(PaymentState.COMPLETED, view.state());
         assertEquals(PROVIDER_REFERENCE, biller.statusQueries().get(0));
         assertEquals(1, wallet.capturedHolds().size());
-        assertEquals(0, TOTAL.compareTo(
+        assertEquals(0, BigDecimal.ZERO.compareTo(
                 wallet.getBalances(WALLET_ID).heldBalance()));
 
         ArgumentCaptor<PaymentStatusHistory> captor =
