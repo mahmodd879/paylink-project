@@ -1,10 +1,7 @@
 package com.paylink.paylink.payment;
 
 import com.paylink.paylink.payment.adapter.WalletServiceAdapter;
-import com.paylink.paylink.payment.adapter.simulated.SimulatedBillerCatalogPort;
-import com.paylink.paylink.payment.adapter.simulated.SimulatedBillerPort;
-import com.paylink.paylink.payment.adapter.simulated.SimulatedFeePort;
-import com.paylink.paylink.payment.adapter.simulated.SimulatedFraudPort;
+import com.paylink.paylink.payment.adapter.simulated.SimulatedAdaptersConfiguration;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
 import com.paylink.paylink.payment.inquiry.BillInquiryService;
 import com.paylink.paylink.payment.inquiry.BillInquiryServiceImpl;
@@ -18,6 +15,7 @@ import com.paylink.paylink.wallet.WalletService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 import java.time.Clock;
@@ -29,6 +27,7 @@ import java.time.Clock;
  */
 @Configuration
 @EnableScheduling
+@Import(SimulatedAdaptersConfiguration.class)
 public class PaymentConfiguration {
 
     @Bean
@@ -41,30 +40,6 @@ public class PaymentConfiguration {
     @ConditionalOnMissingBean(WalletPort.class)
     public WalletPort walletPort(WalletService walletService) {
         return new WalletServiceAdapter(walletService);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(BillerCatalogPort.class)
-    public BillerCatalogPort billerCatalogPort() {
-        return new SimulatedBillerCatalogPort();
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(BillerPort.class)
-    public BillerPort billerPort(Clock clock) {
-        return new SimulatedBillerPort(clock);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(FeePort.class)
-    public FeePort feePort() {
-        return new SimulatedFeePort();
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(FraudPort.class)
-    public FraudPort fraudPort() {
-        return new SimulatedFraudPort();
     }
 
     @Bean
