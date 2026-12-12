@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.MediaType;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -47,6 +48,8 @@ public class ElectroCoAdapter implements BillerAdapter {
         return BillerPaymentResult.failed("HTTP_" + e.getStatusCode().value(), e.getMessage());
       }
       return BillerPaymentResult.failed(error.errorCode(), error.message());
+    } catch (ResourceAccessException e) {
+      return BillerPaymentResult.timeout();
     }
   }
 
