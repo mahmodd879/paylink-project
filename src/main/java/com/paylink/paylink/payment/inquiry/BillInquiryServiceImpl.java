@@ -40,6 +40,18 @@ public class BillInquiryServiceImpl implements BillInquiryService {
                 properties.getInquiryValidity(), Clock.systemDefaultZone());
     }
 
+    public BillInquiryServiceImpl(
+            BillerCatalogPort catalog,
+            BillerPort billerPort,
+            FeePort feePort,
+            BillInquiryRepository repository,
+            PaymentProperties properties,
+            Clock clock
+    ) {
+        this(catalog, billerPort, feePort, repository,
+                properties.getInquiryValidity(), clock);
+    }
+
     BillInquiryServiceImpl(
             BillerCatalogPort catalog,
             BillerPort billerPort,
