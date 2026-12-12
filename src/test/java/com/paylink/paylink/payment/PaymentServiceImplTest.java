@@ -255,9 +255,13 @@ class PaymentServiceImplTest {
     void pay_fraudRejects_rejectsWithoutHolding() {
 
         fraud.reject("velocity");
+        BillInquiry inquiry = activeInquiry();
+        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(inquiry));
 
         PaymentView view = service.pay(request());
 
+        assertEquals(BillInquiryStatus.ACTIVE, inquiry.getStatus());
         assertEquals(PaymentState.REJECTED, view.state());
         assertEquals("velocity", view.failureReason());
         assertEquals(0, biller.payments().size());
@@ -274,6 +278,10 @@ class PaymentServiceImplTest {
     @Test
     void pay_insufficientFunds_rejectsWithoutCallingTheBiller() {
 
+        BillInquiry inquiry = activeInquiry();
+        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(inquiry));
+
         FakeWalletPort poorWallet =
                 new FakeWalletPort(WALLET_ID, new BigDecimal("10.00"));
         PaymentServiceImpl poorService = new PaymentServiceImpl(
@@ -289,6 +297,7 @@ class PaymentServiceImplTest {
 
         PaymentView view = poorService.pay(request());
 
+        assertEquals(BillInquiryStatus.ACTIVE, inquiry.getStatus());
         assertEquals(PaymentState.REJECTED, view.state());
         assertEquals(0, biller.payments().size());
         assertEquals(0, poorWallet.capturedHolds().size());
@@ -299,6 +308,10 @@ class PaymentServiceImplTest {
     @Test
     void pay_billerRefuses_releasesTheHoldAndRefunds() {
 
+        BillInquiry inquiry = activeInquiry();
+        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(inquiry));
+
         biller.respondToPaymentWith(new BillPaymentResult(
                 PROVIDER_REFERENCE,
                 BillPaymentStatus.REFUSED,
@@ -307,6 +320,7 @@ class PaymentServiceImplTest {
 
         PaymentView view = service.pay(request());
 
+        assertEquals(BillInquiryStatus.USED, inquiry.getStatus());
         assertEquals(PaymentState.REFUNDED, view.state());
         assertEquals("account closed", view.failureReason());
         assertEquals(1, wallet.releasedHolds().size());
@@ -330,10 +344,15 @@ class PaymentServiceImplTest {
     @Test
     void pay_billerTimesOut_keepsTheFundsHeld() {
 
+        BillInquiry inquiry = activeInquiry();
+        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(inquiry));
+
         biller.failPaymentWith(new BillerTimeoutException("no answer"));
 
         PaymentView view = service.pay(request());
 
+        assertEquals(BillInquiryStatus.USED, inquiry.getStatus());
         assertEquals(PaymentState.UNKNOWN, view.state());
         assertEquals(0, new BigDecimal("795.00").compareTo(
                 wallet.getBalances(WALLET_ID).availableBalance()));

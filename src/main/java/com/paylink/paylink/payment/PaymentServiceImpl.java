@@ -105,9 +105,6 @@ public class PaymentServiceImpl implements PaymentService {
                 inquiry.getTotalAmount()
         );
 
-        inquiry.markUsed();
-        inquiries.save(inquiry);
-
         Payment payment = createPayment(
                 request,
                 inquiry,
@@ -137,6 +134,9 @@ public class PaymentServiceImpl implements PaymentService {
         } catch (InsufficientFundsException exception) {
             return reject(payment, "Insufficient funds", now);
         }
+
+        inquiry.markUsed();
+        inquiries.save(inquiry);
 
         holdFunds(payment, holdId, now);
         sendToBiller(payment, now);
