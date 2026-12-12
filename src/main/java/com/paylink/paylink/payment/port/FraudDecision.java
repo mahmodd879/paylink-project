@@ -2,7 +2,12 @@ package com.paylink.paylink.payment.port;
 
 import java.util.Objects;
 
-/** The result of a fraud check: allow the payment or reject it. */
+/**
+ * The result of a fraud check: allow the payment or reject it.
+ *
+ * @param reason a short message that is safe to show to the customer
+ *               (the payment column keeps 255 characters)
+ */
 public record FraudDecision(FraudOutcome outcome, String reason) {
 
     public FraudDecision {

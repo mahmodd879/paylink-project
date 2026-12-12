@@ -4,7 +4,12 @@ import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.UUID;
 
-/** The facts a fraud check needs to reach a decision (FR-9). */
+/**
+ * The facts a fraud check needs to reach a decision (FR-9).
+ *
+ * @param agentId nullable; present only for agent-assisted payments
+ * @param amount the total the customer pays, including the service fee
+ */
 public record FraudCheckRequest(
         UUID customerId,
         UUID agentId,

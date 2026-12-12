@@ -3,7 +3,12 @@ package com.paylink.paylink.payment.port;
 import java.math.BigDecimal;
 import java.util.Objects;
 
-/** The service fee and the total the customer must pay. */
+/**
+ * The service fee and the total the customer must pay.
+ *
+ * @param fee the service fee alone
+ * @param total the bill amount plus the fee
+ */
 public record FeeBreakdown(
         BigDecimal fee,
         BigDecimal total
