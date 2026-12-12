@@ -3,6 +3,7 @@ package com.paylink.paylink.fees;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.Objects;
 
 public class PromotionFeeStrategy implements FeeStrategy {
 
@@ -14,16 +15,22 @@ public class PromotionFeeStrategy implements FeeStrategy {
     private final Clock clock;
 
     public PromotionFeeStrategy(FeeStrategy delegate, LocalDate start, LocalDate end, Clock clock) {
-        this.delegate = delegate;
-        this.start = start;
-        this.end = end;
-        this.clock = clock;
+        this.delegate = Objects.requireNonNull(delegate, "delegate must not be null");
+        this.start = Objects.requireNonNull(start, "start must not be null");
+        this.end = Objects.requireNonNull(end, "end must not be null");
+        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        if (start.isAfter(end)) {
+            throw new IllegalArgumentException("promotion start must not be after end");
+        }
     }
 
     @Override
     public BigDecimal calculate(BigDecimal amount) {
+        return isActive() ? ZERO_FEE : delegate.calculate(amount);
+    }
+
+    private boolean isActive() {
         LocalDate today = LocalDate.now(clock);
-        boolean inPromotion = !today.isBefore(start) && !today.isAfter(end);
-        return inPromotion ? ZERO_FEE : delegate.calculate(amount);
+        return !today.isBefore(start) && !today.isAfter(end);
     }
 }
