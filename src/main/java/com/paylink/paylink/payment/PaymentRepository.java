@@ -14,4 +14,6 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     );
 
     List<Payment> findByState(PaymentState state);
+
+    Optional<Payment> findByReference(String reference);
 }

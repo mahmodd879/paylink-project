@@ -2,6 +2,13 @@ package com.paylink.paylink.api;
 
 import com.paylink.paylink.account.DuplicateAccountException;
 import com.paylink.paylink.account.PermissionDeniedException;
+import com.paylink.paylink.payment.IdempotencyConflictException;
+import com.paylink.paylink.payment.InquiryNotPayableException;
+import com.paylink.paylink.payment.inquiry.NoOutstandingBillException;
+import com.paylink.paylink.payment.port.BillerTimeoutException;
+import com.paylink.paylink.payment.port.BillerUnavailableException;
+import com.paylink.paylink.payment.port.InvalidBillerInputException;
+import com.paylink.paylink.payment.port.UnknownBillerServiceException;
 import com.paylink.paylink.wallet.DuplicateHoldException;
 import com.paylink.paylink.wallet.InsufficientFundsException;
 
@@ -13,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -45,17 +53,18 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler({
             HttpMessageNotReadableException.class,
-            MethodArgumentTypeMismatchException.class
+            MethodArgumentTypeMismatchException.class,
+            MissingRequestHeaderException.class
     })
     public ResponseEntity<ErrorResponse> handleUnreadable(
             Exception exception,
             HttpServletRequest request
     ) {
-        return build(
-                HttpStatus.BAD_REQUEST,
-                "Malformed request body or parameter",
-                request
-        );
+        String message = exception instanceof MissingRequestHeaderException
+                ? exception.getMessage()
+                : "Malformed request body or parameter";
+
+        return build(HttpStatus.BAD_REQUEST, message, request);
     }
 
     @ExceptionHandler(PermissionDeniedException.class)
@@ -73,6 +82,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler({
             DuplicateAccountException.class,
             DuplicateHoldException.class,
+            IdempotencyConflictException.class,
             IllegalStateException.class
     })
     public ResponseEntity<ErrorResponse> handleConflict(
@@ -82,6 +92,69 @@ public class ApiExceptionHandler {
         return build(
                 HttpStatus.CONFLICT,
                 messageOf(exception, "Conflict"),
+                request
+        );
+    }
+
+    @ExceptionHandler(InvalidBillerInputException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidBillerInput(
+            InvalidBillerInputException exception,
+            HttpServletRequest request
+    ) {
+        return build(
+                HttpStatus.BAD_REQUEST,
+                messageOf(exception, "Invalid biller input"),
+                request
+        );
+    }
+
+    @ExceptionHandler({
+            InquiryNotPayableException.class,
+            NoOutstandingBillException.class
+    })
+    public ResponseEntity<ErrorResponse> handleUnprocessable(
+            RuntimeException exception,
+            HttpServletRequest request
+    ) {
+        return build(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                messageOf(exception, "Request cannot be processed"),
+                request
+        );
+    }
+
+    @ExceptionHandler(UnknownBillerServiceException.class)
+    public ResponseEntity<ErrorResponse> handleUnknownService(
+            UnknownBillerServiceException exception,
+            HttpServletRequest request
+    ) {
+        return build(
+                HttpStatus.NOT_FOUND,
+                messageOf(exception, "Biller service not found"),
+                request
+        );
+    }
+
+    @ExceptionHandler(BillerTimeoutException.class)
+    public ResponseEntity<ErrorResponse> handleBillerTimeout(
+            BillerTimeoutException exception,
+            HttpServletRequest request
+    ) {
+        return build(
+                HttpStatus.GATEWAY_TIMEOUT,
+                messageOf(exception, "Biller did not answer"),
+                request
+        );
+    }
+
+    @ExceptionHandler(BillerUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleBillerUnavailable(
+            BillerUnavailableException exception,
+            HttpServletRequest request
+    ) {
+        return build(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                messageOf(exception, "Biller is unavailable"),
                 request
         );
     }
