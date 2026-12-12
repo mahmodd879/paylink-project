@@ -130,6 +130,12 @@ public class Payment {
     @Column(name = "hold_id")
     private UUID holdId;
 
+    @Column(name = "unknown_at")
+    private LocalDateTime unknownAt;
+
+    @Column(name = "retry_count", nullable = false)
+    private int retryCount;
+
     @Version
     @Column(name = "version", nullable = false)
     private long version;
@@ -220,8 +226,24 @@ public class Payment {
     public void markUnknown(String reason, LocalDateTime at) {
         STATE_MACHINE.assertTransition(state, PaymentState.UNKNOWN);
         this.failureReason = reason;
+
+        if (this.unknownAt == null) {
+            this.unknownAt = Objects.requireNonNull(at, "at");
+        }
+
         this.state = PaymentState.UNKNOWN;
         touch(at);
+    }
+
+    /** Counts one status check that ended without a final answer. */
+    public void advanceRetry() {
+        if (state != PaymentState.UNKNOWN) {
+            throw new InvalidPaymentTransitionException(
+                    "Retries are only possible while the payment is UNKNOWN"
+            );
+        }
+
+        this.retryCount++;
     }
 
     /** The biller refused the payment; the hold must be released. */
@@ -318,6 +340,14 @@ public class Payment {
 
     public UUID getHoldId() {
         return holdId;
+    }
+
+    public LocalDateTime getUnknownAt() {
+        return unknownAt;
+    }
+
+    public int getRetryCount() {
+        return retryCount;
     }
 
     public long getVersion() {
