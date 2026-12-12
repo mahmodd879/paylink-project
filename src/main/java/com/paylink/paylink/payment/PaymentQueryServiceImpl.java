@@ -2,7 +2,6 @@ package com.paylink.paylink.payment;
 
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.Objects;
 
 /**
@@ -36,12 +35,11 @@ public class PaymentQueryServiceImpl implements PaymentQueryService {
                         "Payment not found: " + reference
                 ));
 
-        List<PaymentHistoryEntry> trail = history
-                .findByPaymentIdOrderByCreatedAtAsc(payment.getPaymentId())
-                .stream()
-                .map(PaymentHistoryEntry::from)
-                .toList();
-
-        return new PaymentDetailView(PaymentView.from(payment), trail);
+        return PaymentDetailView.of(
+                payment,
+                history.findByPaymentIdOrderByCreatedAtAsc(
+                        payment.getPaymentId()
+                )
+        );
     }
 }

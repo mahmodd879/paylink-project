@@ -14,4 +14,17 @@ public record PaymentDetailView(
         Objects.requireNonNull(history, "history");
         history = List.copyOf(history);
     }
+
+    /** Projects a payment and its persistence trail onto the response. */
+    public static PaymentDetailView of(
+            Payment payment,
+            List<PaymentStatusHistory> trail
+    ) {
+        Objects.requireNonNull(trail, "trail");
+
+        return new PaymentDetailView(
+                PaymentView.from(payment),
+                trail.stream().map(PaymentHistoryEntry::from).toList()
+        );
+    }
 }
