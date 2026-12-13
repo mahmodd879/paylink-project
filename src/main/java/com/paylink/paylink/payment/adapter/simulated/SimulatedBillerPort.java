@@ -5,6 +5,7 @@ import com.paylink.paylink.payment.port.BillInquiryResult;
 import com.paylink.paylink.payment.port.BillPaymentCommand;
 import com.paylink.paylink.payment.port.BillPaymentResult;
 import com.paylink.paylink.payment.port.BillPaymentStatus;
+import com.paylink.paylink.payment.port.BillStatusQuery;
 import com.paylink.paylink.payment.port.BillerPort;
 
 import java.math.BigDecimal;
@@ -89,12 +90,13 @@ public class SimulatedBillerPort implements BillerPort {
         );
     }
 
+    /**
+     * A refusal is already decided in {@link #pay}; the only payments that
+     * reach this method are {@code UNKNOWN} ones, and the demo always
+     * confirms them on the next check.
+     */
     @Override
-    public BillPaymentStatus queryStatus(String providerReference) {
-        if (providerReference.startsWith(REFUSE_PREFIX)) {
-            return BillPaymentStatus.REFUSED;
-        }
-
+    public BillPaymentStatus queryStatus(BillStatusQuery query) {
         return BillPaymentStatus.SUCCESS;
     }
 

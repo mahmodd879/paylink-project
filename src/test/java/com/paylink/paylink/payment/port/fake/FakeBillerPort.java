@@ -5,6 +5,7 @@ import com.paylink.paylink.payment.port.BillInquiryResult;
 import com.paylink.paylink.payment.port.BillPaymentCommand;
 import com.paylink.paylink.payment.port.BillPaymentResult;
 import com.paylink.paylink.payment.port.BillPaymentStatus;
+import com.paylink.paylink.payment.port.BillStatusQuery;
 import com.paylink.paylink.payment.port.BillerPort;
 
 import java.util.ArrayList;
@@ -18,7 +19,7 @@ public class FakeBillerPort implements BillerPort {
 
     private final List<BillInquiryCommand> inquiries = new ArrayList<>();
     private final List<BillPaymentCommand> payments = new ArrayList<>();
-    private final List<String> statusQueries = new ArrayList<>();
+    private final List<BillStatusQuery> statusQueries = new ArrayList<>();
 
     private BillInquiryResult inquiryResult;
     private RuntimeException inquiryFailure;
@@ -86,8 +87,8 @@ public class FakeBillerPort implements BillerPort {
     }
 
     @Override
-    public BillPaymentStatus queryStatus(String providerReference) {
-        statusQueries.add(providerReference);
+    public BillPaymentStatus queryStatus(BillStatusQuery query) {
+        statusQueries.add(query);
         return statusResult;
     }
 
@@ -99,7 +100,7 @@ public class FakeBillerPort implements BillerPort {
         return List.copyOf(payments);
     }
 
-    public List<String> statusQueries() {
+    public List<BillStatusQuery> statusQueries() {
         return List.copyOf(statusQueries);
     }
 }

@@ -4,6 +4,18 @@ The demo runs entirely on the simulated adapters: no external biller, no SMS
 provider. The simulated biller understands `demo=REFUSE` and `demo=UNKNOWN`,
 so the refund and timeout paths can be shown live.
 
+The real path is one property away. With the mock billers running
+(`docker compose up -d`) start the application with:
+
+```powershell
+$env:PAYLINK_PAYMENT_BILLER = "real"
+```
+
+The payment then goes through `PaymentBillerPortAdapter` to Mahmoud's
+ElectroCo / AquaCo / TopUpNet adapters. The recording keeps the default
+`simulated` mode because the mock billers do not implement `demo=REFUSE` /
+`demo=UNKNOWN`.
+
 ## Before recording (5 minutes, not on camera)
 
 ```powershell

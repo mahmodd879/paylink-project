@@ -39,6 +39,7 @@ class PaymentRetryServiceImplTest {
     private static final UUID AGENT_ID = UUID.randomUUID();
     private static final UUID SERVICE_ID = UUID.randomUUID();
     private static final UUID INQUIRY_ID = UUID.randomUUID();
+    private static final String BILLER_CODE = "ELECTRO";
     private static final String PROVIDER_REFERENCE = "PROV-1";
     private static final BigDecimal BILL = new BigDecimal("200.00");
     private static final BigDecimal FEE = new BigDecimal("5.00");
@@ -98,6 +99,7 @@ class PaymentRetryServiceImplTest {
                 INQUIRY_ID,
                 CUSTOMER_ID,
                 SERVICE_ID,
+                BILLER_CODE,
                 Map.of("meter", "123"),
                 amounts(),
                 PROVIDER_REFERENCE,
@@ -140,7 +142,10 @@ class PaymentRetryServiceImplTest {
         PaymentView view = service.retry(PAYMENT_ID);
 
         assertEquals(PaymentState.COMPLETED, view.state());
-        assertEquals(PROVIDER_REFERENCE, biller.statusQueries().get(0));
+        assertEquals(BILLER_CODE,
+                biller.statusQueries().get(0).billerCode());
+        assertEquals(payment.getReference(),
+                biller.statusQueries().get(0).paymentReference());
         assertEquals(1, wallet.capturedHolds().size());
         assertEquals(0, BigDecimal.ZERO.compareTo(
                 wallet.getBalances(WALLET_ID).heldBalance()));
@@ -260,6 +265,22 @@ class PaymentRetryServiceImplTest {
         Payment payment = unknownPayment(PAYMENT_ID, CREATED_AT.minusMinutes(2));
         when(payments.findById(PAYMENT_ID)).thenReturn(Optional.of(payment));
         when(inquiries.findById(INQUIRY_ID)).thenReturn(Optional.empty());
+
+        assertThrows(
+                PaymentNotRetryableException.class,
+                () -> service.retry(PAYMENT_ID)
+        );
+        assertEquals(0, biller.statusQueries().size());
+    }
+
+    @Test
+    void retry_inquiryWithoutBillerCode_isRejected() {
+
+        Payment payment = unknownPayment(PAYMENT_ID, CREATED_AT.minusMinutes(2));
+        BillInquiry legacy = mock(BillInquiry.class);
+        when(legacy.getBillerCode()).thenReturn(null);
+        when(payments.findById(PAYMENT_ID)).thenReturn(Optional.of(payment));
+        when(inquiries.findById(INQUIRY_ID)).thenReturn(Optional.of(legacy));
 
         assertThrows(
                 PaymentNotRetryableException.class,

@@ -263,6 +263,7 @@ class ConcurrentPaymentTest {
                 UUID.randomUUID(),
                 customerId,
                 service.serviceId(),
+                service.biller().billerCode(),
                 input,
                 new BillAmounts(BILL, FEE, TOTAL),
                 providerReference,

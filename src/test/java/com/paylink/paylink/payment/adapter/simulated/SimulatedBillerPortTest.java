@@ -5,6 +5,7 @@ import com.paylink.paylink.payment.port.BillInquiryResult;
 import com.paylink.paylink.payment.port.BillPaymentCommand;
 import com.paylink.paylink.payment.port.BillPaymentResult;
 import com.paylink.paylink.payment.port.BillPaymentStatus;
+import com.paylink.paylink.payment.port.BillStatusQuery;
 import com.paylink.paylink.payment.port.BillerKey;
 
 import org.junit.jupiter.api.Test;
@@ -106,7 +107,7 @@ class SimulatedBillerPortTest {
 
         assertEquals(
                 BillPaymentStatus.SUCCESS,
-                biller.queryStatus("SIM-1")
+                biller.queryStatus(new BillStatusQuery("ELECTRO", "PAY-1"))
         );
     }
 
@@ -153,20 +154,14 @@ class SimulatedBillerPortTest {
     }
 
     @Test
-    void queryStatus_refusedReference_isRefused() {
-
-        assertEquals(
-                BillPaymentStatus.REFUSED,
-                biller.queryStatus("SIM-REFUSE-ELECTRICITY-1")
-        );
-    }
-
-    @Test
-    void queryStatus_unknownReference_isResolvedToSuccess() {
+    void queryStatus_neverInventsARefusal() {
 
         assertEquals(
                 BillPaymentStatus.SUCCESS,
-                biller.queryStatus("SIM-UNKNOWN-ELECTRICITY-1")
+                biller.queryStatus(new BillStatusQuery(
+                        "ELECTRO",
+                        "PAY-REFUSE-1"
+                ))
         );
     }
 }

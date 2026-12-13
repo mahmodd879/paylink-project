@@ -5,6 +5,7 @@ import com.paylink.paylink.events.PaymentFailed;
 import com.paylink.paylink.payment.inquiry.BillInquiry;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
 import com.paylink.paylink.payment.port.BillPaymentStatus;
+import com.paylink.paylink.payment.port.BillStatusQuery;
 import com.paylink.paylink.payment.port.BillerPort;
 import com.paylink.paylink.payment.port.WalletPort;
 
@@ -105,9 +106,10 @@ public class PaymentRetryServiceImpl implements PaymentRetryService {
                 "Bill inquiry was not found"
         ));
 
-        BillPaymentStatus status = biller.queryStatus(
-                inquiry.getProviderReference()
-        );
+        BillPaymentStatus status = biller.queryStatus(new BillStatusQuery(
+                billerCode(inquiry),
+                payment.getReference()
+        ));
 
         switch (status) {
             case SUCCESS -> complete(payment, inquiry, now);
@@ -120,6 +122,23 @@ public class PaymentRetryServiceImpl implements PaymentRetryService {
 
         payments.save(payment);
         return view(payment);
+    }
+
+    /**
+     * The biller that answered the inquiry is the one to ask about the
+     * payment. Rows created before the biller code was saved cannot be
+     * routed, so they fail loudly instead of querying the wrong biller.
+     */
+    private String billerCode(BillInquiry inquiry) {
+        String billerCode = inquiry.getBillerCode();
+
+        if (billerCode == null || billerCode.isBlank()) {
+            throw new PaymentNotRetryableException(
+                    "Payment has no biller code"
+            );
+        }
+
+        return billerCode;
     }
 
     private boolean isDue(Payment payment, LocalDateTime now) {

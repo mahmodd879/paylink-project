@@ -13,5 +13,5 @@ public interface BillerPort {
     BillPaymentResult pay(BillPaymentCommand command);
 
     /** Queries the final status of a payment, used by timeout retries. */
-    BillPaymentStatus queryStatus(String providerReference);
+    BillPaymentStatus queryStatus(BillStatusQuery query);
 }

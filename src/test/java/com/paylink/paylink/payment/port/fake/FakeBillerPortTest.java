@@ -5,6 +5,7 @@ import com.paylink.paylink.payment.port.BillInquiryResult;
 import com.paylink.paylink.payment.port.BillPaymentCommand;
 import com.paylink.paylink.payment.port.BillPaymentResult;
 import com.paylink.paylink.payment.port.BillPaymentStatus;
+import com.paylink.paylink.payment.port.BillStatusQuery;
 import com.paylink.paylink.payment.port.BillerKey;
 import com.paylink.paylink.payment.port.BillerTimeoutException;
 
@@ -110,11 +111,13 @@ class FakeBillerPortTest {
         FakeBillerPort billerPort = new FakeBillerPort();
         billerPort.respondToStatusWith(BillPaymentStatus.SUCCESS);
 
+        BillStatusQuery query = new BillStatusQuery("ELECTRO", "PAY-1");
+
         assertEquals(
                 BillPaymentStatus.SUCCESS,
-                billerPort.queryStatus("PROV-1")
+                billerPort.queryStatus(query)
         );
         assertEquals(1, billerPort.statusQueries().size());
-        assertEquals("PROV-1", billerPort.statusQueries().get(0));
+        assertEquals(query, billerPort.statusQueries().get(0));
     }
 }

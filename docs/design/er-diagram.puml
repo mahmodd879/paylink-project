@@ -178,6 +178,7 @@ entity bill_inquiry {
   --
   * customer_id : UUID <<FK>>
   * service_id : UUID <<FK>>
+  biller_code : VARCHAR(20) // ELECTRO | AQUA | TOPUPNET (V13)
   * input_values : JSON
   * bill_amount : NUMERIC(19,2)
   * service_fee : NUMERIC(19,2)

@@ -468,3 +468,59 @@ with the 70% JaCoCo gate.
 
 
 ---
+
+## 13. Bridging the Payment Module to the Biller Adapters (Member 2)
+
+**Date:** 2026-12-13
+**Author:** Member 2 - Mariam
+**Stage:** Integration of `main` (biller adapters) into Payment Processing
+**Tool and Model:** OpenCode coding agent (DeepSeek V4.1 Flash)
+
+**Task:**
+
+After merging `main` into `feature/payment-processing-mariam`, connect the
+payment module to Mahmoud's `BillerAdapter` implementations without changing
+either contract, with TDD, and without breaking the deterministic demo.
+
+**Prompt Summary:**
+
+Asked the agent to pull the conflict-resolved merge from GitHub, inspect what
+the biller module added, and build a bridge from `payment.port.BillerPort` to
+`biller.BillerAdapterRegistry`. The agent had to keep the simulated biller as
+the default for tests and the demo, and to keep every Git write operation
+subject to the owner's approval.
+
+**Summary of AI Answer and Issues Encountered:**
+
+The inspection showed only two overlapping files (both
+`application.properties`), no migration collision, and two incompatible
+contracts:
+
+- Inquiry takes a `BillerKey` plus a map of input fields, while the adapters
+  take one `subscriberAccount`.
+- The adapters' `queryStatus` takes our payment reference, but the payment port
+  only passed the inquiry provider reference, which also cannot select a
+  biller.
+- `TIMEOUT` and `PENDING` had no equivalent on the payment side.
+
+The naive plan (`queryStatus(billerReference)`) could not work: a single string
+cannot tell the bridge whether to call ElectroCo, AquaCo or TopUpNet.
+
+**Resolution:**
+
+Added `PaymentBillerPortAdapter` (Adapter pattern) with an explicit translation
+table, `BillStatusQuery(billerCode, paymentReference)` as the new status method,
+and `bill_inquiry.biller_code` (V13) so the retry job can route the question to
+the biller that answered the inquiry. The retry now asks by
+`payment.getReference()`. Network failures during a debit become
+`BillerTimeoutException`, so the payment stays `UNKNOWN` and the hold is not
+released by accident.
+
+The mode is explicit (`paylink.payment.biller=simulated|real`); simulated stays
+the default so the database-free tests and the recorded demo never need the
+mock servers.
+
+**Verdict:** Fixed — `PaymentBillerPortAdapterTest` (19 tests) and the updated
+retry/configuration tests pass; 298 unit tests pass locally with 0 Checkstyle
+violations. The real path is demonstrated with `docker-compose` and the mock
+billers.

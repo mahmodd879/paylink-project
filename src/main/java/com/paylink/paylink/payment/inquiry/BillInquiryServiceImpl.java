@@ -99,6 +99,7 @@ public class BillInquiryServiceImpl implements BillInquiryService {
                 UUID.randomUUID(),
                 request.customerId(),
                 service.serviceId(),
+                request.biller().billerCode(),
                 request.inputFields(),
                 new BillAmounts(
                         bill.billAmount(),

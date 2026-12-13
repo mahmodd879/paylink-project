@@ -1,5 +1,8 @@
 package com.paylink.paylink.payment;
 
+import com.paylink.paylink.biller.BillerAdapterRegistry;
+import com.paylink.paylink.payment.adapter.PaymentBillerPortAdapter;
+import com.paylink.paylink.payment.adapter.simulated.SimulatedBillerPort;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
 import com.paylink.paylink.payment.inquiry.BillInquiryService;
 import com.paylink.paylink.payment.port.BillInquiryCommand;
@@ -14,8 +17,11 @@ import com.paylink.paylink.wallet.WalletService;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
+import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -95,5 +101,38 @@ class PaymentConfigurationTest {
 
             assertTrue(result.payable());
         });
+    }
+
+    @Test
+    void theDefaultModeStaysSimulated_evenWhenTheRealRegistryExists() {
+
+        runner()
+                .withBean(BillerAdapterRegistry.class,
+                        () -> new BillerAdapterRegistry(List.of()))
+                .run(context -> {
+                    assertNull(context.getStartupFailure(),
+                            () -> "Context failed: "
+                                    + context.getStartupFailure());
+
+                    assertInstanceOf(SimulatedBillerPort.class,
+                            context.getBean(BillerPort.class));
+                });
+    }
+
+    @Test
+    void realModeWiresTheBridgeToTheBillerModule() {
+
+        runner()
+                .withPropertyValues("paylink.payment.biller=real")
+                .withBean(BillerAdapterRegistry.class,
+                        () -> new BillerAdapterRegistry(List.of()))
+                .run(context -> {
+                    assertNull(context.getStartupFailure(),
+                            () -> "Context failed: "
+                                    + context.getStartupFailure());
+
+                    assertEquals(PaymentBillerPortAdapter.class,
+                            context.getBean(BillerPort.class).getClass());
+                });
     }
 }

@@ -17,6 +17,7 @@ class BillInquiryTest {
 
     private static final UUID CUSTOMER_ID = UUID.randomUUID();
     private static final UUID SERVICE_ID = UUID.randomUUID();
+    private static final String BILLER_CODE = "ELECTRO";
     private static final String PROVIDER_REFERENCE = "PROV-1";
     private static final LocalDateTime CREATED_AT =
             LocalDateTime.of(2026, 12, 10, 10, 0);
@@ -28,6 +29,7 @@ class BillInquiryTest {
                 UUID.randomUUID(),
                 CUSTOMER_ID,
                 SERVICE_ID,
+                BILLER_CODE,
                 Map.of("meter", "123"),
                 new BillAmounts(
                         new BigDecimal("200.00"),
@@ -48,6 +50,7 @@ class BillInquiryTest {
         assertEquals(BillInquiryStatus.ACTIVE, inquiry.getStatus());
         assertEquals(CUSTOMER_ID, inquiry.getCustomerId());
         assertEquals(SERVICE_ID, inquiry.getServiceId());
+        assertEquals(BILLER_CODE, inquiry.getBillerCode());
         assertEquals(PROVIDER_REFERENCE, inquiry.getProviderReference());
         assertEquals(0, new BigDecimal("205.00")
                 .compareTo(inquiry.getTotalAmount()));
@@ -62,6 +65,7 @@ class BillInquiryTest {
                         UUID.randomUUID(),
                         CUSTOMER_ID,
                         SERVICE_ID,
+                        BILLER_CODE,
                         Map.of("meter", "123"),
                         new BillAmounts(
                                 new BigDecimal("200.00"),
@@ -85,6 +89,7 @@ class BillInquiryTest {
                 UUID.randomUUID(),
                 CUSTOMER_ID,
                 SERVICE_ID,
+                BILLER_CODE,
                 mutableInput,
                 new BillAmounts(
                         new BigDecimal("200.00"),

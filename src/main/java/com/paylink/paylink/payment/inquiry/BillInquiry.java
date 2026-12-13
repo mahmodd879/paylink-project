@@ -40,6 +40,13 @@ public class BillInquiry {
     @Column(name = "service_id", nullable = false, updatable = false)
     private UUID serviceId;
 
+    /**
+     * The biller that answered this inquiry. Saved so a retry can route the
+     * status question back to the same biller without guessing.
+     */
+    @Column(name = "biller_code", length = 20, updatable = false)
+    private String billerCode;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "input_values", nullable = false, updatable = false)
     private Map<String, String> inputValues;
@@ -92,6 +99,7 @@ public class BillInquiry {
             UUID inquiryId,
             UUID customerId,
             UUID serviceId,
+            String billerCode,
             Map<String, String> inputValues,
             BillAmounts amounts,
             String providerReference,
@@ -101,6 +109,15 @@ public class BillInquiry {
         this.inquiryId = Objects.requireNonNull(inquiryId, "inquiryId");
         this.customerId = Objects.requireNonNull(customerId, "customerId");
         this.serviceId = Objects.requireNonNull(serviceId, "serviceId");
+
+        this.billerCode = Objects.requireNonNull(billerCode, "billerCode");
+
+        if (billerCode.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Biller code cannot be blank"
+            );
+        }
+
         this.inputValues = Map.copyOf(
                 Objects.requireNonNull(inputValues, "inputValues")
         );
@@ -165,6 +182,10 @@ public class BillInquiry {
 
     public UUID getServiceId() {
         return serviceId;
+    }
+
+    public String getBillerCode() {
+        return billerCode;
     }
 
     public Map<String, String> getInputValues() {

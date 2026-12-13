@@ -1,5 +1,7 @@
 package com.paylink.paylink.payment;
 
+import com.paylink.paylink.biller.BillerAdapterRegistry;
+import com.paylink.paylink.payment.adapter.PaymentBillerPortAdapter;
 import com.paylink.paylink.payment.adapter.WalletServiceAdapter;
 import com.paylink.paylink.payment.adapter.simulated.SimulatedAdaptersConfiguration;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
@@ -13,6 +15,7 @@ import com.paylink.paylink.payment.port.WalletPort;
 import com.paylink.paylink.wallet.WalletService;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -41,6 +44,22 @@ public class PaymentConfiguration {
     @ConditionalOnMissingBean(WalletPort.class)
     public WalletPort walletPort(WalletService walletService) {
         return new WalletServiceAdapter(walletService);
+    }
+
+    /**
+     * The bridge to Mahmoud's biller adapters. It is opt-in through
+     * {@code paylink.payment.biller=real} so the deterministic demo and the
+     * database-free tests keep working without the mock servers running.
+     */
+    @Bean
+    @ConditionalOnMissingBean(BillerPort.class)
+    @ConditionalOnProperty(
+            prefix = "paylink.payment",
+            name = "biller",
+            havingValue = "real"
+    )
+    public BillerPort realBillerPort(BillerAdapterRegistry registry) {
+        return new PaymentBillerPortAdapter(registry);
     }
 
     @Bean
