@@ -4,8 +4,10 @@ import com.paylink.paylink.payment.IdempotencyConflictException;
 import com.paylink.paylink.payment.InquiryNotPayableException;
 import com.paylink.paylink.payment.PaymentDetailView;
 import com.paylink.paylink.payment.PaymentHistoryEntry;
+import com.paylink.paylink.payment.PaymentNotRetryableException;
 import com.paylink.paylink.payment.PaymentQueryService;
 import com.paylink.paylink.payment.PaymentRequest;
+import com.paylink.paylink.payment.PaymentRetryService;
 import com.paylink.paylink.payment.PaymentService;
 import com.paylink.paylink.payment.PaymentState;
 import com.paylink.paylink.payment.PaymentSummary;
@@ -52,6 +54,8 @@ class PaymentControllerTest {
             mock(PaymentService.class);
     private final PaymentQueryService queryService =
             mock(PaymentQueryService.class);
+    private final PaymentRetryService retryService =
+            mock(PaymentRetryService.class);
 
     private MockMvc mvc;
 
@@ -60,7 +64,8 @@ class PaymentControllerTest {
         mvc = MockMvcBuilders
                 .standaloneSetup(new PaymentController(
                         paymentService,
-                        queryService
+                        queryService,
+                        retryService
                 ))
                 .setControllerAdvice(new ApiExceptionHandler())
                 .build();
@@ -305,5 +310,77 @@ class PaymentControllerTest {
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(queryService);
+    }
+
+    @Test
+    void retry_unknownPayment_shouldReturnTheResolvedPayment()
+            throws Exception {
+
+        when(retryService.retry(PAYMENT_ID)).thenReturn(paymentView());
+
+        mvc.perform(post("/api/v1/payments/" + PAYMENT_ID + "/retry"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentId")
+                        .value(PAYMENT_ID.toString()))
+                .andExpect(jsonPath("$.state").value("COMPLETED"));
+    }
+
+    @Test
+    void retry_nonRetryablePayment_shouldReturn409() throws Exception {
+
+        when(retryService.retry(PAYMENT_ID)).thenThrow(
+                new PaymentNotRetryableException(
+                        "No retry attempts left"));
+
+        mvc.perform(post("/api/v1/payments/" + PAYMENT_ID + "/retry"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message")
+                        .value("No retry attempts left"));
+    }
+
+    @Test
+    void history_shouldReturnTheTimelineOfThePayment() throws Exception {
+
+        PaymentHistoryEntry entry = new PaymentHistoryEntry(
+                PaymentState.INITIATED,
+                PaymentState.FUNDS_HELD,
+                "Funds held",
+                "SYSTEM",
+                CREATED_AT
+        );
+
+        when(queryService.historyOf(REFERENCE))
+                .thenReturn(List.of(entry));
+
+        mvc.perform(get("/api/v1/payments/{reference}/history", REFERENCE))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].fromStatus")
+                        .value("INITIATED"))
+                .andExpect(jsonPath("$[0].toStatus")
+                        .value("FUNDS_HELD"))
+                .andExpect(jsonPath("$[0].reason").value("Funds held"));
+    }
+
+    @Test
+    void listUnresolved_shouldReturnTheUnknownPayments() throws Exception {
+
+        PaymentSummary summary = new PaymentSummary(
+                PAYMENT_ID,
+                REFERENCE,
+                PaymentState.UNKNOWN,
+                new BigDecimal("350.00"),
+                new BigDecimal("2.50"),
+                new BigDecimal("352.50"),
+                CREATED_AT
+        );
+
+        when(queryService.listUnresolved()).thenReturn(List.of(summary));
+
+        mvc.perform(get("/api/v1/payments/unresolved"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].reference").value(REFERENCE))
+                .andExpect(jsonPath("$[0].state").value("UNKNOWN"));
     }
 }

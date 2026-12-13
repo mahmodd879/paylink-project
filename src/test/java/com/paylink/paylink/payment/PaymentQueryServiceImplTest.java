@@ -169,4 +169,60 @@ class PaymentQueryServiceImplTest {
 
         verifyNoInteractions(payments);
     }
+
+    @Test
+    void historyOf_shouldReturnTheTimelineOfThatPayment() {
+
+        Payment payment = payment();
+        List<PaymentStatusHistory> trail = List.of(
+                PaymentStatusHistory.of(
+                        payment,
+                        PaymentState.INITIATED,
+                        "Payment created",
+                        "SYSTEM",
+                        CREATED_AT
+                )
+        );
+
+        when(payments.findByReference(REFERENCE))
+                .thenReturn(Optional.of(payment));
+        when(history.findByPaymentIdOrderByCreatedAtAsc(PAYMENT_ID))
+                .thenReturn(trail);
+
+        List<PaymentHistoryEntry> timeline = service.historyOf(REFERENCE);
+
+        assertEquals(1, timeline.size());
+        assertEquals(PaymentState.INITIATED, timeline.get(0).toStatus());
+        assertEquals("SYSTEM", timeline.get(0).changedBy());
+    }
+
+    @Test
+    void historyOf_unknownReference_shouldSayNotFound() {
+
+        when(payments.findByReference("PAY-404"))
+                .thenReturn(Optional.empty());
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.historyOf("PAY-404")
+        );
+
+        assertTrue(exception.getMessage().contains("not found"));
+        verifyNoInteractions(history);
+    }
+
+    @Test
+    void listUnresolved_shouldReturnTheUnknownPayments() {
+
+        Payment payment = payment();
+
+        when(payments.findByState(PaymentState.UNKNOWN))
+                .thenReturn(List.of(payment));
+
+        List<PaymentSummary> summaries = service.listUnresolved();
+
+        assertEquals(1, summaries.size());
+        assertEquals(REFERENCE, summaries.get(0).reference());
+        assertEquals(PaymentState.INITIATED, summaries.get(0).state());
+    }
 }
