@@ -3,6 +3,7 @@ package com.paylink.paylink.api;
 import com.paylink.paylink.account.DuplicateAccountException;
 import com.paylink.paylink.account.PermissionDeniedException;
 import com.paylink.paylink.payment.IdempotencyConflictException;
+import com.paylink.paylink.payment.IdempotencyExpiredException;
 import com.paylink.paylink.payment.InquiryNotPayableException;
 import com.paylink.paylink.payment.PaymentNotRetryableException;
 import com.paylink.paylink.payment.inquiry.NoOutstandingBillException;
@@ -86,6 +87,7 @@ public class ApiExceptionHandler {
             DuplicateAccountException.class,
             DuplicateHoldException.class,
             IdempotencyConflictException.class,
+            IdempotencyExpiredException.class,
             PaymentNotRetryableException.class,
             IllegalStateException.class
     })

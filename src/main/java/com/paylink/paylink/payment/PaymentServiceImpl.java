@@ -29,6 +29,7 @@ import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
 import java.util.Objects;
@@ -64,6 +65,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final BillerPort biller;
     private final PaymentRepository payments;
     private final PaymentStatusHistoryRepository history;
+    private final Duration idempotencyRetention;
     private final Clock clock;
     private final ApplicationEventPublisher events;
 
@@ -76,6 +78,7 @@ public class PaymentServiceImpl implements PaymentService {
             BillerPort biller,
             PaymentRepository payments,
             PaymentStatusHistoryRepository history,
+            PaymentProperties properties,
             Clock clock,
             ApplicationEventPublisher events
     ) {
@@ -87,6 +90,10 @@ public class PaymentServiceImpl implements PaymentService {
         this.biller = Objects.requireNonNull(biller, "biller");
         this.payments = Objects.requireNonNull(payments, "payments");
         this.history = Objects.requireNonNull(history, "history");
+        this.idempotencyRetention = Objects.requireNonNull(
+                properties,
+                "properties"
+        ).getIdempotencyRetention();
         this.clock = Objects.requireNonNull(clock, "clock");
         this.events = Objects.requireNonNull(events, "events");
     }
@@ -97,6 +104,7 @@ public class PaymentServiceImpl implements PaymentService {
         Objects.requireNonNull(request, "request");
 
         String requestHash = requestHash(request);
+        LocalDateTime now = LocalDateTime.now(clock);
 
         Optional<Payment> existing =
                 payments.findByCustomerIdAndIdempotencyKey(
@@ -105,10 +113,9 @@ public class PaymentServiceImpl implements PaymentService {
                 );
 
         if (existing.isPresent()) {
-            return replay(existing.get(), requestHash);
+            return replay(existing.get(), requestHash, now);
         }
 
-        LocalDateTime now = LocalDateTime.now(clock);
         BillInquiry inquiry = payableInquiry(request, now);
 
         BillAmounts amounts = new BillAmounts(
@@ -166,7 +173,20 @@ public class PaymentServiceImpl implements PaymentService {
         }
     }
 
-    private PaymentView replay(Payment payment, String requestHash) {
+    private PaymentView replay(
+            Payment payment,
+            String requestHash,
+            LocalDateTime now
+    ) {
+        LocalDateTime expiresAt =
+                payment.idempotencyExpiresAt(idempotencyRetention);
+
+        if (!now.isBefore(expiresAt)) {
+            throw new IdempotencyExpiredException(
+                    "Idempotency key has expired"
+            );
+        }
+
         if (!payment.getRequestHash().equals(requestHash)) {
             throw new IdempotencyConflictException(
                     "Idempotency key was already used for another request"

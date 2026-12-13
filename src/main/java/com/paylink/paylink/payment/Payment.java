@@ -13,6 +13,7 @@ import jakarta.persistence.UniqueConstraint;
 import jakarta.persistence.Version;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Objects;
 import java.util.UUID;
@@ -276,6 +277,17 @@ public class Payment {
     /** Tells whether the lifecycle is closed. */
     public boolean isFinal() {
         return STATE_MACHINE.isFinal(state);
+    }
+
+    /**
+     * The moment the idempotency key stops replaying this payment. The value
+     * is derived from {@code created_at} and the configured retention, so the
+     * payment row keeps one source of truth and no column can drift.
+     */
+    public LocalDateTime idempotencyExpiresAt(Duration retention) {
+        return createdAt.plus(
+                Objects.requireNonNull(retention, "retention")
+        );
     }
 
     private void touch(LocalDateTime at) {

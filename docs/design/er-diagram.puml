@@ -7,6 +7,7 @@ skinparam linetype ortho
 ' 1. There is NO balance column. Available and held balances are SUMs of ledger_entry (FR-5).
 ' 2. ledger_entry is insert-only (no UPDATE, no DELETE).
 ' 3. Idempotency is enforced by UNIQUE (customer_id, idempotency_key) on payment (FR-10).
+'    The 24h replay window (configurable) is derived from created_at + retention; no extra column.
 ' 4. Fees, limits, and timeouts live in fee_rule / fee_tier / promotion / system_setting (FR-24).
 '    Wallet top-up limits are configured separately from bill-payment limits.
 ' 5. All money columns are NUMERIC(19,2), never floating point.

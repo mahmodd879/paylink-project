@@ -14,12 +14,16 @@ The flow is:
 
 1. **Before any side effect**, look up the key:
    `findByCustomerIdAndIdempotencyKey`.
-2. If a payment exists, compare the SHA-256 hash of the request with the stored
-   hash.
-   - Same hash -> return the original `PaymentView` and history; no second
-     hold, ledger entry or biller call (FR-10 AC-01).
-   - Different hash -> `IdempotencyConflictException` -> HTTP 409, original
-     payment unchanged (AC-03).
+2. If a payment exists, check the key's age first:
+   - Older than `paylink.payment.idempotency-retention` (default `24h`,
+     FR-10 / Q-09) -> `IdempotencyExpiredException` -> HTTP 409. The original
+     payment row is kept as the financial record and nothing is charged again.
+   - Within the window, compare the SHA-256 hash of the request with the stored
+     hash.
+     - Same hash -> return the original `PaymentView` and history; no second
+       hold, ledger entry or biller call (FR-10 AC-01).
+     - Different hash -> `IdempotencyConflictException` -> HTTP 409, original
+       payment unchanged (AC-03).
 3. If no payment exists, run the normal flow. The unique constraint on the
    database is the final guard for two simultaneous requests (AC-04).
 
@@ -35,15 +39,33 @@ money in the wallet.
 - The database constraint is what makes the guarantee hold under concurrency;
   an application-only check would race.
 
-## Known limitation
-Q-09 proposes keeping keys for 24 hours. The current implementation keeps them
-for the lifetime of the payment row (no expiry job yet). This is recorded as an
-open point for Phase 3; it does not affect correctness, only storage growth and
-the ability to reuse a key after a long time.
+## Expiry window (FR-10, Q-09)
+Q-09 proposes keeping keys for 24 hours. The window is
+`paylink.payment.idempotency-retention`, default `24h`, so the number lives in
+configuration and can be shortened in a demo or a test. The expiry moment is
+derived from `payment.created_at + retention`; no extra column can drift from
+the payment row.
+
+After the window:
+
+- the key is **not** reusable for a new payment; the request is rejected with
+  HTTP 409 `Idempotency key has expired`;
+- the original payment and its history stay untouched as the financial record;
+- the key still occupies the `(customer_id, idempotency_key)` unique index, so
+  two customers can never collide and a customer cannot silently replay an old
+  payment much later.
+
+This is deliberately stricter than "allow reuse after 24h": a customer who
+wants to pay the same bill again must start a new inquiry and use a new key,
+which keeps the money trail unambiguous.
 
 ## Tests
-`PaymentServiceImplTest`: replay returns the same payment without a second
-biller call, same key with a different request is rejected, a rejected payment
-leaves the inquiry `ACTIVE`. The concurrency test proves that two parallel
-attempts create exactly two stored payments (one `COMPLETED`, one `REJECTED`)
-and never spend more than the wallet holds.
+`PaymentServiceImplTest`: replay inside the window returns the same payment
+without a second biller call, replay after the window throws
+`IdempotencyExpiredException` without holding or calling the biller, same key
+with a different request is rejected, a rejected payment leaves the inquiry
+`ACTIVE`. `PaymentPropertiesTest` pins the `24h` default, `PaymentTest` pins the
+derived expiry, and `PaymentControllerTest` proves the 409 response. The
+concurrency test proves that two parallel attempts create exactly two stored
+payments (one `COMPLETED`, one `REJECTED`) and never spend more than the wallet
+holds.

@@ -524,3 +524,49 @@ mock servers.
 retry/configuration tests pass; 298 unit tests pass locally with 0 Checkstyle
 violations. The real path is demonstrated with `docker-compose` and the mock
 billers.
+
+
+---
+
+## 14. Idempotency Key Expiry Window (Member 2)
+
+**Date:** 2026-12-13
+**Author:** Member 2 - Mariam
+**Stage:** Payment Processing (Phase 2), FR-10 / Q-09
+**Tool and Model:** OpenCode coding agent (DeepSeek V4.1 Flash)
+
+**Task:**
+
+Address the review note on FR-10: the idempotency key and request hash live on
+the `payment` row with `UNIQUE (customer_id, idempotency_key)`, but Q-09 says keys
+are kept for 24 hours. Add an expiry (`expires_at` column or derived from
+`created_at`) and decide what happens when the window has passed.
+
+**Prompt Summary:**
+
+Asked the agent to implement the 24-hour window with TDD. The open product
+question was the behaviour after expiry; the owner chose "reject with HTTP 409
+expired" instead of allowing the key to be reused, so the financial trail stays
+unambiguous.
+
+**Summary of AI Answer and Issues Encountered:**
+
+The first idea (`idempotency_expires_at` column) would need V14 plus a backfill
+for existing payments, and the expiry would duplicate `created_at`. The chosen
+implementation derives it: `payment.created_at + paylink.payment.idempotency-retention`
+(default `24h`), so there is one source of truth and no migration.
+
+TDD red: four new tests failed to compile before the class, method and property
+existed (`IdempotencyExpiredException`, `Payment.idempotencyExpiresAt`,
+`PaymentProperties.getIdempotencyRetention`). Green: the service checks the
+window **before** the hash comparison, which keeps the semantics simple - an
+expired key is expired even for the original request.
+
+Mapping: `IdempotencyExpiredException -> HTTP 409` next to
+`IdempotencyConflictException`. Nothing is held, captured or sent to the biller
+on an expired replay, and the original payment row is untouched.
+
+**Verdict:** Fixed - `PaymentPropertiesTest` (default 24h), `PaymentTest`
+(derived expiry), two `PaymentServiceImplTest` cases (23h replays, 25h is
+rejected) and `PaymentControllerTest` (409) pass. Pattern note and ER diagram
+comments updated; no schema change, so no V14 and no image regeneration.
