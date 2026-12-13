@@ -1,6 +1,7 @@
 package com.paylink.paylink.api;
 
 import com.paylink.paylink.payment.IdempotencyConflictException;
+import com.paylink.paylink.payment.IdempotencyExpiredException;
 import com.paylink.paylink.payment.InquiryNotPayableException;
 import com.paylink.paylink.payment.PaymentDetailView;
 import com.paylink.paylink.payment.PaymentHistoryEntry;
@@ -190,6 +191,22 @@ class PaymentControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(paymentJson()))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void pay_expiredIdempotencyKey_shouldReturn409() throws Exception {
+
+        when(paymentService.pay(any())).thenThrow(
+                new IdempotencyExpiredException(
+                        "Idempotency key has expired"));
+
+        mvc.perform(post("/api/v1/payments")
+                        .header("Idempotency-Key", IDEMPOTENCY_KEY)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(paymentJson()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message")
+                        .value("Idempotency key has expired"));
     }
 
     @Test

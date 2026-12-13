@@ -5,6 +5,7 @@ import com.paylink.paylink.payment.inquiry.BillAmounts;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -68,6 +69,17 @@ class PaymentTest {
         assertNull(payment.getBillerReference());
         assertEquals(CREATED_AT, payment.getCreatedAt());
         assertEquals(CREATED_AT, payment.getUpdatedAt());
+    }
+
+    @Test
+    void idempotencyExpiresAt_addsTheConfiguredRetentionToCreatedAt() {
+
+        Payment payment = payment();
+
+        assertEquals(
+                CREATED_AT.plusHours(24),
+                payment.idempotencyExpiresAt(Duration.ofHours(24))
+        );
     }
 
     @Test

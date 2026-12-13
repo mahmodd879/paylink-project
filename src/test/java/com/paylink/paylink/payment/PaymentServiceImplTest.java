@@ -115,6 +115,7 @@ class PaymentServiceImplTest {
                 biller,
                 payments,
                 history,
+                new PaymentProperties(),
                 clock,
                 events
         );
@@ -244,6 +245,59 @@ class PaymentServiceImplTest {
     }
 
     @Test
+    void pay_replayWithinTheRetentionWindow_returnsTheOriginalPayment() {
+
+        Payment stored = new Payment(
+                UUID.randomUUID(),
+                "PAY-OLD",
+                IDEMPOTENCY_KEY,
+                PaymentServiceImpl.requestHash(request()),
+                CUSTOMER_ID,
+                WALLET_ID,
+                AGENT_ID,
+                SERVICE_ID,
+                INQUIRY_ID,
+                amounts(),
+                CREATED_AT.minusHours(23)
+        );
+        store.put(storeKey(CUSTOMER_ID, IDEMPOTENCY_KEY), stored);
+
+        PaymentView view = service.pay(request());
+
+        assertEquals(stored.getPaymentId(), view.paymentId());
+        assertEquals(0, biller.payments().size());
+        assertEquals(0, wallet.capturedHolds().size());
+    }
+
+    @Test
+    void pay_replayAfterTheRetentionWindow_isRejectedAsExpired() {
+
+        Payment stored = new Payment(
+                UUID.randomUUID(),
+                "PAY-OLD",
+                IDEMPOTENCY_KEY,
+                PaymentServiceImpl.requestHash(request()),
+                CUSTOMER_ID,
+                WALLET_ID,
+                AGENT_ID,
+                SERVICE_ID,
+                INQUIRY_ID,
+                amounts(),
+                CREATED_AT.minusHours(25)
+        );
+        store.put(storeKey(CUSTOMER_ID, IDEMPOTENCY_KEY), stored);
+
+        IdempotencyExpiredException exception = assertThrows(
+                IdempotencyExpiredException.class,
+                () -> service.pay(request())
+        );
+
+        assertEquals("Idempotency key has expired", exception.getMessage());
+        assertEquals(0, biller.payments().size());
+        assertEquals(0, wallet.capturedHolds().size());
+    }
+
+    @Test
     void pay_successWithAgent_creditsFortyPercentOfTheFee() {
 
         billerSucceeds();
@@ -367,6 +421,7 @@ class PaymentServiceImplTest {
                 biller,
                 payments,
                 history,
+                new PaymentProperties(),
                 clock,
                 events
         );
@@ -588,6 +643,7 @@ class PaymentServiceImplTest {
                 biller,
                 payments,
                 history,
+                new PaymentProperties(),
                 clock,
                 events
         );
