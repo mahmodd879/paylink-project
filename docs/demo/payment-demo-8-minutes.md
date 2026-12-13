@@ -111,12 +111,14 @@ Expected: `201`, `state = "COMPLETED"`, `billerReference` filled.
 
 ```powershell
 Invoke-RestMethod -Uri "$base/payments/$($payment.reference)"
+Invoke-RestMethod -Uri "$base/payments/$($payment.reference)/history"
 Invoke-RestMethod -Uri "$base/payments?customerId=$customerId"
 ```
 
 **Talking point:** the detail endpoint returns `{ payment, history }`; the
-history shows `INITIATED -> FUNDS_HELD -> SENT_TO_BILLER -> COMPLETED`, each
-row with its reason and who changed it.
+history endpoint returns the trail alone, which is what the support screen
+shows. The trail is `INITIATED -> FUNDS_HELD -> SENT_TO_BILLER -> COMPLETED`,
+each row with its reason and who changed it.
 
 ## Step 5 - Duplicate click (4:10)
 
@@ -199,15 +201,22 @@ $unknownPayment = Invoke-RestMethod -Method Post -Uri "$base/payments" `
   } | ConvertTo-Json)
 
 $unknownPayment.state       # UNKNOWN
-Start-Sleep -Seconds 8
-Invoke-RestMethod -Uri "$base/payments/$($unknownPayment.reference)"
+Invoke-RestMethod -Uri "$base/payments/unresolved"
 ```
 
 **Talking point:** while `UNKNOWN` the hold stays reserved; there is no
-auto-refund. The scheduled retry job asks for the status after the configured
-delay; the late `SUCCESS` captures the hold and the payment becomes
-`COMPLETED`. The retry counter and `unknownAt` are on the payment row, so a
-restart does not lose the retry.
+auto-refund, and the payment appears in the support queue. The scheduled retry
+job asks for the status after the configured delay. For the demo, trigger the
+same check immediately through the support endpoint:
+
+```powershell
+Invoke-RestMethod -Method Post `
+  -Uri "$base/payments/$($unknownPayment.paymentId)/retry"
+```
+
+Expected: `COMPLETED`. The late `SUCCESS` captures the hold and publishes the
+completion event. The retry counter and `unknownAt` are on the payment row, so
+a restart does not lose the retry.
 
 ## Step 8 - Insufficient funds (7:10)
 

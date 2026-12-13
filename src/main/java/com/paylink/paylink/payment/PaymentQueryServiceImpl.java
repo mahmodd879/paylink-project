@@ -26,16 +26,7 @@ public class PaymentQueryServiceImpl implements PaymentQueryService {
     @Override
     @Transactional(readOnly = true)
     public PaymentDetailView findByReference(String reference) {
-        if (reference == null || reference.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Payment reference cannot be blank"
-            );
-        }
-
-        Payment payment = payments.findByReference(reference)
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Payment not found: " + reference
-                ));
+        Payment payment = paymentByReference(reference);
 
         return PaymentDetailView.of(
                 payment,
@@ -54,5 +45,40 @@ public class PaymentQueryServiceImpl implements PaymentQueryService {
                 .stream()
                 .map(PaymentSummary::from)
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PaymentHistoryEntry> historyOf(String reference) {
+        Payment payment = paymentByReference(reference);
+
+        return history.findByPaymentIdOrderByCreatedAtAsc(
+                        payment.getPaymentId()
+                )
+                .stream()
+                .map(PaymentHistoryEntry::from)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PaymentSummary> listUnresolved() {
+        return payments.findByState(PaymentState.UNKNOWN)
+                .stream()
+                .map(PaymentSummary::from)
+                .toList();
+    }
+
+    private Payment paymentByReference(String reference) {
+        if (reference == null || reference.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Payment reference cannot be blank"
+            );
+        }
+
+        return payments.findByReference(reference)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Payment not found: " + reference
+                ));
     }
 }

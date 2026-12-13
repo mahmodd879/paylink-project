@@ -1,8 +1,10 @@
 package com.paylink.paylink.api;
 
 import com.paylink.paylink.payment.PaymentDetailView;
+import com.paylink.paylink.payment.PaymentHistoryEntry;
 import com.paylink.paylink.payment.PaymentQueryService;
 import com.paylink.paylink.payment.PaymentRequest;
+import com.paylink.paylink.payment.PaymentRetryService;
 import com.paylink.paylink.payment.PaymentService;
 import com.paylink.paylink.payment.PaymentSummary;
 import com.paylink.paylink.payment.PaymentView;
@@ -35,13 +37,16 @@ public class PaymentController {
 
     private final PaymentService paymentService;
     private final PaymentQueryService queryService;
+    private final PaymentRetryService retryService;
 
     public PaymentController(
             PaymentService paymentService,
-            PaymentQueryService queryService
+            PaymentQueryService queryService,
+            PaymentRetryService retryService
     ) {
         this.paymentService = paymentService;
         this.queryService = queryService;
+        this.retryService = retryService;
     }
 
     @PostMapping("/payments")
@@ -80,5 +85,29 @@ public class PaymentController {
             @RequestParam UUID customerId
     ) {
         return queryService.listByCustomer(customerId);
+    }
+
+    @GetMapping("/payments/unresolved")
+    @Operation(summary = "Payments still waiting for the biller (FR-13)",
+            description = "Support queue of UNKNOWN payments; the hold stays "
+                    + "reserved until the biller answers.")
+    public List<PaymentSummary> listUnresolved() {
+        return queryService.listUnresolved();
+    }
+
+    @GetMapping("/payments/{reference}/history")
+    @Operation(summary = "The status trail of one payment (FR-20)")
+    public List<PaymentHistoryEntry> history(
+            @PathVariable String reference
+    ) {
+        return queryService.historyOf(reference);
+    }
+
+    @PostMapping("/payments/{paymentId}/retry")
+    @Operation(summary = "Ask the biller again about an UNKNOWN payment (FR-13)",
+            description = "The scheduled job retries automatically; this "
+                    + "endpoint lets support trigger one attempt immediately.")
+    public PaymentView retry(@PathVariable UUID paymentId) {
+        return retryService.retry(paymentId);
     }
 }

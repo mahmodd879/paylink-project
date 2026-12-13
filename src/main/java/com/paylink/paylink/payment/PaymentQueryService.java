@@ -10,4 +10,10 @@ public interface PaymentQueryService {
 
     /** Lists a customer's payments, newest first (FR-20). */
     List<PaymentSummary> listByCustomer(UUID customerId);
+
+    /** Returns the status trail of one payment (FR-20). */
+    List<PaymentHistoryEntry> historyOf(String reference);
+
+    /** Lists payments whose outcome is still unknown, for support (FR-13). */
+    List<PaymentSummary> listUnresolved();
 }

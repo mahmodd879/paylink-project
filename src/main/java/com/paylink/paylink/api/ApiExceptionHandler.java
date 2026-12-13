@@ -4,6 +4,7 @@ import com.paylink.paylink.account.DuplicateAccountException;
 import com.paylink.paylink.account.PermissionDeniedException;
 import com.paylink.paylink.payment.IdempotencyConflictException;
 import com.paylink.paylink.payment.InquiryNotPayableException;
+import com.paylink.paylink.payment.PaymentNotRetryableException;
 import com.paylink.paylink.payment.inquiry.NoOutstandingBillException;
 import com.paylink.paylink.payment.port.BillerTimeoutException;
 import com.paylink.paylink.payment.port.BillerUnavailableException;
@@ -85,6 +86,7 @@ public class ApiExceptionHandler {
             DuplicateAccountException.class,
             DuplicateHoldException.class,
             IdempotencyConflictException.class,
+            PaymentNotRetryableException.class,
             IllegalStateException.class
     })
     public ResponseEntity<ErrorResponse> handleConflict(
