@@ -16,6 +16,26 @@ a slow or broken provider must never change a payment outcome (hard case #5).
 Payment Processing only calls `publisher.publishEvent(...)`. It does not
 import anything from the `notification` package.
 
+## Publisher side (implemented in Phase 2)
+`PaymentServiceImpl` and `PaymentRetryServiceImpl` receive an
+`ApplicationEventPublisher` through their constructors and publish:
+
+- `PaymentCompleted` after the biller confirmed the payment and the hold was
+  captured (first attempt and late retry success).
+- `PaymentFailed` after a confirmed refusal, once the hold was released and the
+  payment reached `REFUNDED`.
+- **No event** while the payment is `UNKNOWN`, when it is rejected before any
+  hold (fraud, insufficient funds, expired inquiry), or when an idempotency key
+  is replayed.
+
+The amount in both events is the amount the customer paid (`totalAmount`:
+bill plus fee). Both publish methods document that listeners must use
+`AFTER_COMMIT`, so a rolled-back payment never notifies. Tests:
+`PaymentServiceImplTest` and `PaymentRetryServiceImplTest` use a
+`RecordingEventPublisher` and cover success, refusal, timeout, rejection and
+replay.
+
+
 ## Key decisions
 1. **`@TransactionalEventListener(AFTER_COMMIT)`**: a notification is sent
    only after the payment result is committed, so the customer is never told

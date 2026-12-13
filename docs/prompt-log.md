@@ -411,3 +411,60 @@ Added the two dependencies and `findWalletId`, copied the datasource settings in
 **Verdict:** Fixed — 193 tests pass, `mvn verify` passes the 70% JaCoCo gate, and registration works end to end.
 
 ---
+
+## 12. Phase 2 Payment Processing Module (Member 2)
+
+**Date:** 2026-12-13
+**Author:** Member 2 - Mariam
+**Stage:** Payment Processing (Phase 2)
+**Tool and Model:** OpenCode coding agent (DeepSeek V4.1 Flash)
+
+**Task:**
+
+Implement Bill Inquiry, pay orchestration, idempotency, the payment state
+machine, timeout/retry, the payment endpoints, agent commission, the customer
+payment list and the domain events, step by step with TDD, without breaking the
+modules owned by the other members.
+
+**Prompt Summary:**
+
+Asked the agent to work only on `feature/payment-processing-mariam`, follow the
+team order (ports and fakes first), write the failing test before each feature,
+and keep the wallet/catalog/fee/fraud modules as external ports. The agent was
+also asked to prove hard case #4 (two payments racing for one wallet) with a
+real transaction-boundary test.
+
+**Summary of AI Answer and Issues Encountered:**
+
+The module was delivered in small red/green commits. The concurrency test found
+three real defects that the mock-based tests could not see:
+
+1. `BillInquiryRepository.findByIdAndCustomerId` was invalid: the entity id is
+   `inquiryId`, so the application context would fail on a real database.
+2. `Payment.version` was a primitive `long`; Spring Data treated every new
+   payment as detached and issued `merge`, which produced
+   `ObjectOptimisticLockingFailureException` on the second save.
+3. `InsufficientFundsException` (a `RuntimeException`) marked the shared
+   transaction rollback-only, so the losing payment could never be stored as
+   `REJECTED`; the caller received a 500 instead.
+
+A fourth issue was caught during review: an added demo-mode test file
+overwrote the existing `SimulatedBillerPortTest`; the five original tests were
+restored and the new tests added on top.
+
+**Resolution:**
+
+Renamed the derived query to `findByInquiryIdAndCustomerId` and updated the
+callers; changed `version` to `Long`; added
+`@Transactional(noRollbackFor = InsufficientFundsException.class)` to
+`WalletServiceImpl.hold` after checking that the throw happens before any
+write, and informed Hafsa because that file belongs to her module. The
+concurrency test now passes on H2, all unit tests pass, and the simulated
+biller supports `demo=REFUSE` / `demo=UNKNOWN` for the demo video.
+
+**Verdict:** Fixed — 253 unit tests pass locally, the payment module is wired
+with simulated adapters, and the CI pipeline runs the full suite on PostgreSQL
+with the 70% JaCoCo gate.
+
+
+---
