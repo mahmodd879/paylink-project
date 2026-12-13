@@ -57,4 +57,23 @@ class WalletServiceAdapterTest {
         verify(wallet).release(holdId);
         verify(wallet).getBalances(walletId);
     }
+
+    @Test
+    void creditCommission_resolvesTheAgentWalletAndCreditsIt() {
+
+        UUID agentId = UUID.randomUUID();
+        UUID agentWalletId = UUID.randomUUID();
+        UUID paymentId = UUID.randomUUID();
+        BigDecimal commission = new BigDecimal("2.00");
+
+        when(wallet.findWalletId(agentId)).thenReturn(agentWalletId);
+
+        adapter.creditCommission(agentId, commission, paymentId);
+
+        verify(wallet).creditCommission(
+                agentWalletId,
+                commission,
+                paymentId
+        );
+    }
 }

@@ -11,6 +11,7 @@ import com.paylink.paylink.payment.port.BillerKey;
 import com.paylink.paylink.payment.port.BillerTimeoutException;
 import com.paylink.paylink.payment.port.fake.FakeBillerCatalogPort;
 import com.paylink.paylink.payment.port.fake.FakeBillerPort;
+import com.paylink.paylink.payment.port.fake.FakeFeePort;
 import com.paylink.paylink.payment.port.fake.FakeFraudPort;
 import com.paylink.paylink.payment.port.fake.FakeWalletPort;
 
@@ -58,6 +59,7 @@ class PaymentServiceImplTest {
     private final FakeBillerCatalogPort catalog =
             new FakeBillerCatalogPort().withServiceId(SERVICE_ID);
     private final FakeBillerPort biller = new FakeBillerPort();
+    private final FakeFeePort fees = new FakeFeePort();
     private final FakeFraudPort fraud = new FakeFraudPort();
     private final FakeWalletPort wallet =
             new FakeWalletPort(WALLET_ID, new BigDecimal("1000.00"));
@@ -102,6 +104,7 @@ class PaymentServiceImplTest {
         service = new PaymentServiceImpl(
                 inquiries,
                 catalog,
+                fees,
                 fraud,
                 wallet,
                 biller,
@@ -140,6 +143,17 @@ class PaymentServiceImplTest {
                 INQUIRY_ID,
                 BILLER_KEY,
                 IDEMPOTENCY_KEY
+        );
+    }
+
+    private PaymentRequest requestWithoutAgent() {
+        return new PaymentRequest(
+                CUSTOMER_ID,
+                WALLET_ID,
+                null,
+                INQUIRY_ID,
+                BILLER_KEY,
+                "idem-self-service"
         );
     }
 
@@ -220,6 +234,59 @@ class PaymentServiceImplTest {
         assertEquals(PaymentState.COMPLETED, second.state());
         assertEquals(1, biller.payments().size());
         assertEquals(1, wallet.capturedHolds().size());
+    }
+
+    @Test
+    void pay_successWithAgent_creditsFortyPercentOfTheFee() {
+
+        billerSucceeds();
+
+        PaymentView view = service.pay(request());
+
+        assertEquals(1, wallet.commissions().size());
+
+        FakeWalletPort.CommissionCredit credit =
+                wallet.commissions().get(0);
+
+        assertEquals(AGENT_ID, credit.agentId());
+        assertEquals(0, new BigDecimal("2.00").compareTo(credit.amount()));
+        assertEquals(view.paymentId(), credit.paymentId());
+    }
+
+    @Test
+    void pay_successWithoutAgent_creditsNoCommission() {
+
+        billerSucceeds();
+
+        service.pay(requestWithoutAgent());
+
+        assertEquals(0, wallet.commissions().size());
+    }
+
+    @Test
+    void pay_replay_creditsTheCommissionOnlyOnce() {
+
+        billerSucceeds();
+
+        service.pay(request());
+        service.pay(request());
+
+        assertEquals(1, wallet.commissions().size());
+    }
+
+    @Test
+    void pay_refusedPayment_creditsNoCommission() {
+
+        biller.respondToPaymentWith(new BillPaymentResult(
+                PROVIDER_REFERENCE,
+                BillPaymentStatus.REFUSED,
+                "Biller refused"
+        ));
+
+        PaymentView view = service.pay(request());
+
+        assertEquals(PaymentState.REFUNDED, view.state());
+        assertEquals(0, wallet.commissions().size());
     }
 
     @Test
