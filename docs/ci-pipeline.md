@@ -21,7 +21,12 @@ CI service, the local `docker compose` database, and a developer machine.
 ## Payment tests in the pipeline
 
 - Unit tests (fakes, no Spring context): state machine, pay orchestration,
-  idempotency, retry, commission, events, simulated biller.
+  idempotency, retry, commission, events, simulated biller, and the bridge to
+  the biller adapters (`PaymentBillerPortAdapterTest`, 19 tests).
+- The pipeline keeps `paylink.payment.biller=simulated` (the default in
+  `src/test/resources/application.properties`), so `mvn verify` never needs the
+  ElectroCo/AquaCo/TopUpNet mock servers. The real mode is exercised manually
+  with `docker compose up -d` and `paylink.payment.biller=real`.
 - Web tests: `PaymentControllerTest`, `BillInquiryControllerTest` through
   MockMvc.
 - Integration tests on PostgreSQL: account/wallet/top-up/audit/notification.

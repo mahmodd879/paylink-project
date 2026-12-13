@@ -44,7 +44,7 @@ $base = "http://localhost:8080/api/v1"
 | Time | What is shown | What is said |
 |---|---|---|
 | 0:00-0:40 | Problem and scope | "Paying a bill touches the wallet, the biller, fees and fraud. The demo shows the happy path, a refusal, a timeout and a duplicate click." |
-| 0:40-1:20 | Swagger + architecture picture | "Payment depends on ports; the simulated adapters disappear when the real wallet/biller/fee/fraud beans exist." |
+| 0:40-1:20 | Swagger + architecture picture | "Payment depends on ports; the wallet, fee and fraud come from their modules. The biller goes through a bridge to Mahmoud's adapters, and this run uses the simulated biller so the refusal and timeout are reproducible." |
 | 1:20-2:10 | Register + top up | "A customer gets a wallet. Card top-up uses the simulated gateway." |
 | 2:10-3:00 | Bill inquiry | "FR-8: no money moves. The amount and the fee come from the inquiry, never from the client." |
 | 3:00-4:10 | Pay + history + list | "FR-9/11/20: the state machine and the status trail." |
