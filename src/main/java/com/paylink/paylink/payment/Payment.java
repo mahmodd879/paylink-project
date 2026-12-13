@@ -136,9 +136,13 @@ public class Payment {
     @Column(name = "retry_count", nullable = false)
     private int retryCount;
 
+    /**
+     * Null until the first insert, so Spring Data treats a new payment as new
+     * and persists it instead of merging a detached copy.
+     */
     @Version
     @Column(name = "version", nullable = false)
-    private long version;
+    private Long version;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -350,7 +354,7 @@ public class Payment {
         return retryCount;
     }
 
-    public long getVersion() {
+    public Long getVersion() {
         return version;
     }
 

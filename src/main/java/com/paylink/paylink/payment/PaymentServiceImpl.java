@@ -168,7 +168,7 @@ public class PaymentServiceImpl implements PaymentService {
             PaymentRequest request,
             LocalDateTime now
     ) {
-        BillInquiry inquiry = inquiries.findByIdAndCustomerId(
+        BillInquiry inquiry = inquiries.findByInquiryIdAndCustomerId(
                 request.inquiryId(),
                 request.customerId()
         ).orElseThrow(() -> new InquiryNotPayableException(

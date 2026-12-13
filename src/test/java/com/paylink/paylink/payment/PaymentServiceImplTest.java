@@ -96,7 +96,7 @@ class PaymentServiceImplTest {
         when(history.save(any(PaymentStatusHistory.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+        when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.of(activeInquiry()));
 
         service = new PaymentServiceImpl(
@@ -200,7 +200,7 @@ class PaymentServiceImplTest {
 
         billerSucceeds();
         BillInquiry inquiry = activeInquiry();
-        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+        when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.of(inquiry));
 
         service.pay(request());
@@ -256,7 +256,7 @@ class PaymentServiceImplTest {
 
         fraud.reject("velocity");
         BillInquiry inquiry = activeInquiry();
-        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+        when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.of(inquiry));
 
         PaymentView view = service.pay(request());
@@ -279,7 +279,7 @@ class PaymentServiceImplTest {
     void pay_insufficientFunds_rejectsWithoutCallingTheBiller() {
 
         BillInquiry inquiry = activeInquiry();
-        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+        when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.of(inquiry));
 
         FakeWalletPort poorWallet =
@@ -309,7 +309,7 @@ class PaymentServiceImplTest {
     void pay_billerRefuses_releasesTheHoldAndRefunds() {
 
         BillInquiry inquiry = activeInquiry();
-        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+        when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.of(inquiry));
 
         biller.respondToPaymentWith(new BillPaymentResult(
@@ -345,7 +345,7 @@ class PaymentServiceImplTest {
     void pay_billerTimesOut_keepsTheFundsHeld() {
 
         BillInquiry inquiry = activeInquiry();
-        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+        when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.of(inquiry));
 
         biller.failPaymentWith(new BillerTimeoutException("no answer"));
@@ -392,7 +392,7 @@ class PaymentServiceImplTest {
                 CREATED_AT.minusMinutes(10),
                 CREATED_AT.minusMinutes(5)
         );
-        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+        when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.of(expired));
 
         assertThrows(
@@ -410,7 +410,7 @@ class PaymentServiceImplTest {
 
         BillInquiry used = activeInquiry();
         used.markUsed();
-        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+        when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.of(used));
 
         assertThrows(
@@ -425,7 +425,7 @@ class PaymentServiceImplTest {
     @Test
     void pay_unknownInquiry_isRejected() {
 
-        when(inquiries.findByIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+        when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.empty());
 
         assertThrows(

@@ -139,7 +139,12 @@ class ConcurrentPaymentTest {
 
         assertEquals(1, completed, "exactly one payment must succeed");
         assertEquals(1, rejected, "the other payment must be rejected");
-        assertEquals(2, payments.count(), "both attempts must be stored");
+
+        long stored = payments.findAll().stream()
+                .filter(payment -> payment.getCustomerId().equals(customerId))
+                .count();
+
+        assertEquals(2, stored, "both attempts must be stored");
 
         String reason = results.stream()
                 .filter(view -> view.state() == PaymentState.REJECTED)

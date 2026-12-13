@@ -43,7 +43,10 @@ public class WalletServiceImpl implements WalletService {
     }
 
     @Override
-    @Transactional
+    // Insufficient funds is a business answer, not a technical failure. Without
+    // this, the exception would mark the caller's transaction rollback-only and
+    // the rejected payment could never be saved.
+    @Transactional(noRollbackFor = InsufficientFundsException.class)
     public UUID hold(
             UUID walletId,
             BigDecimal amount,

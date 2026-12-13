@@ -8,7 +8,7 @@ import java.util.UUID;
 public interface BillInquiryRepository
         extends JpaRepository<BillInquiry, UUID> {
 
-    Optional<BillInquiry> findByIdAndCustomerId(
+    Optional<BillInquiry> findByInquiryIdAndCustomerId(
             UUID inquiryId,
             UUID customerId
     );
