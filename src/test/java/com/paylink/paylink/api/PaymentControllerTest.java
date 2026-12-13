@@ -8,6 +8,7 @@ import com.paylink.paylink.payment.PaymentQueryService;
 import com.paylink.paylink.payment.PaymentRequest;
 import com.paylink.paylink.payment.PaymentService;
 import com.paylink.paylink.payment.PaymentState;
+import com.paylink.paylink.payment.PaymentSummary;
 import com.paylink.paylink.payment.PaymentView;
 import com.paylink.paylink.payment.port.BillerKey;
 
@@ -253,5 +254,56 @@ class PaymentControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message")
                         .value("Payment not found: PAY-404"));
+    }
+
+    @Test
+    void listByCustomer_shouldReturnTheCustomerPayments()
+            throws Exception {
+
+        PaymentSummary summary = new PaymentSummary(
+                PAYMENT_ID,
+                REFERENCE,
+                PaymentState.COMPLETED,
+                new BigDecimal("350.00"),
+                new BigDecimal("2.50"),
+                new BigDecimal("352.50"),
+                CREATED_AT
+        );
+
+        when(queryService.listByCustomer(CUSTOMER_ID))
+                .thenReturn(List.of(summary));
+
+        mvc.perform(get("/api/v1/payments")
+                        .param("customerId", CUSTOMER_ID.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].reference")
+                        .value(REFERENCE))
+                .andExpect(jsonPath("$[0].state")
+                        .value("COMPLETED"))
+                .andExpect(jsonPath("$[0].totalAmount").value(352.5));
+    }
+
+    @Test
+    void listByCustomer_withoutPayments_shouldReturnAnEmptyList()
+            throws Exception {
+
+        when(queryService.listByCustomer(CUSTOMER_ID))
+                .thenReturn(List.of());
+
+        mvc.perform(get("/api/v1/payments")
+                        .param("customerId", CUSTOMER_ID.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void listByCustomer_missingCustomerId_shouldReturn400()
+            throws Exception {
+
+        mvc.perform(get("/api/v1/payments"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(queryService);
     }
 }

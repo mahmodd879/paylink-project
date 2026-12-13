@@ -128,4 +128,45 @@ class PaymentQueryServiceImplTest {
 
         verifyNoInteractions(payments, history);
     }
+
+    @Test
+    void listByCustomer_shouldReturnThePaymentsOfThatCustomer() {
+
+        Payment payment = payment();
+
+        when(payments.findByCustomerIdOrderByCreatedAtDesc(
+                payment.getCustomerId()))
+                .thenReturn(List.of(payment));
+
+        List<PaymentSummary> summaries =
+                service.listByCustomer(payment.getCustomerId());
+
+        assertEquals(1, summaries.size());
+        assertEquals(REFERENCE, summaries.get(0).reference());
+        assertEquals(PaymentState.INITIATED, summaries.get(0).state());
+        assertEquals(0, new BigDecimal("352.50")
+                .compareTo(summaries.get(0).totalAmount()));
+    }
+
+    @Test
+    void listByCustomer_withoutPayments_shouldReturnAnEmptyList() {
+
+        UUID customerId = UUID.randomUUID();
+
+        when(payments.findByCustomerIdOrderByCreatedAtDesc(customerId))
+                .thenReturn(List.of());
+
+        assertTrue(service.listByCustomer(customerId).isEmpty());
+    }
+
+    @Test
+    void listByCustomer_missingCustomer_shouldBeRejected() {
+
+        assertThrows(
+                NullPointerException.class,
+                () -> service.listByCustomer(null)
+        );
+
+        verifyNoInteractions(payments);
+    }
 }
