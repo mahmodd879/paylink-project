@@ -25,6 +25,7 @@ public class FakeWalletPort implements WalletPort {
     private final Map<UUID, FakeHold> holds = new HashMap<>();
     private final List<UUID> capturedHolds = new ArrayList<>();
     private final List<UUID> releasedHolds = new ArrayList<>();
+    private final List<CommissionCredit> commissions = new ArrayList<>();
 
     public FakeWalletPort() {
     }
@@ -88,6 +89,27 @@ public class FakeWalletPort implements WalletPort {
 
     public List<UUID> releasedHolds() {
         return List.copyOf(releasedHolds);
+    }
+
+    @Override
+    public void creditCommission(
+            UUID agentId,
+            BigDecimal amount,
+            UUID paymentId
+    ) {
+        commissions.add(new CommissionCredit(agentId, amount, paymentId));
+    }
+
+    public List<CommissionCredit> commissions() {
+        return List.copyOf(commissions);
+    }
+
+    /** One commission credit recorded by the payment flow (FR-17). */
+    public record CommissionCredit(
+            UUID agentId,
+            BigDecimal amount,
+            UUID paymentId
+    ) {
     }
 
     private FakeHold requireActive(UUID holdId) {

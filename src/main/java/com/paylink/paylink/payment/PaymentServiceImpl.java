@@ -11,6 +11,8 @@ import com.paylink.paylink.payment.port.BillerPort;
 import com.paylink.paylink.payment.port.BillerServiceInfo;
 import com.paylink.paylink.payment.port.BillerTimeoutException;
 import com.paylink.paylink.payment.port.BillerUnavailableException;
+import com.paylink.paylink.payment.port.FeeBreakdown;
+import com.paylink.paylink.payment.port.FeePort;
 import com.paylink.paylink.payment.port.FraudCheckRequest;
 import com.paylink.paylink.payment.port.FraudDecision;
 import com.paylink.paylink.payment.port.FraudPort;
@@ -20,6 +22,7 @@ import com.paylink.paylink.wallet.InsufficientFundsException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
@@ -52,6 +55,7 @@ public class PaymentServiceImpl implements PaymentService {
 
     private final BillInquiryRepository inquiries;
     private final BillerCatalogPort catalog;
+    private final FeePort fees;
     private final FraudPort fraud;
     private final WalletPort wallet;
     private final BillerPort biller;
@@ -62,6 +66,7 @@ public class PaymentServiceImpl implements PaymentService {
     public PaymentServiceImpl(
             BillInquiryRepository inquiries,
             BillerCatalogPort catalog,
+            FeePort fees,
             FraudPort fraud,
             WalletPort wallet,
             BillerPort biller,
@@ -71,6 +76,7 @@ public class PaymentServiceImpl implements PaymentService {
     ) {
         this.inquiries = Objects.requireNonNull(inquiries, "inquiries");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
+        this.fees = Objects.requireNonNull(fees, "fees");
         this.fraud = Objects.requireNonNull(fraud, "fraud");
         this.wallet = Objects.requireNonNull(wallet, "wallet");
         this.biller = Objects.requireNonNull(biller, "biller");
@@ -257,6 +263,7 @@ public class PaymentServiceImpl implements PaymentService {
                 PaymentState before = payment.getState();
                 payment.markCompleted(result.providerReference(), now);
                 wallet.capture(payment.getHoldId());
+                creditAgentCommission(payment);
                 record(payment, before, "Biller confirmed payment", now);
             }
             case REFUSED -> {
@@ -272,6 +279,33 @@ public class PaymentServiceImpl implements PaymentService {
 
         payments.save(payment);
         return view(payment);
+    }
+
+    /**
+     * Pays the agent commission of a completed agent-assisted payment
+     * (FR-17). A self-service payment or a zero fee pays nothing.
+     */
+    private void creditAgentCommission(Payment payment) {
+        UUID agentId = payment.getAgentId();
+
+        if (agentId == null) {
+            return;
+        }
+
+        BigDecimal commission = fees.commission(new FeeBreakdown(
+                payment.getServiceFee(),
+                payment.getTotalAmount()
+        ));
+
+        if (commission.signum() == 0) {
+            return;
+        }
+
+        wallet.creditCommission(
+                agentId,
+                commission,
+                payment.getPaymentId()
+        );
     }
 
     private PaymentView refund(

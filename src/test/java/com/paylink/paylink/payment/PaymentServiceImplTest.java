@@ -354,6 +354,7 @@ class PaymentServiceImplTest {
         PaymentServiceImpl poorService = new PaymentServiceImpl(
                 inquiries,
                 catalog,
+                fees,
                 fraud,
                 poorWallet,
                 biller,

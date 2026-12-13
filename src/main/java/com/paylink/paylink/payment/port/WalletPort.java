@@ -22,4 +22,13 @@ public interface WalletPort {
 
     /** Returns the current available and held balances of a wallet. */
     WalletBalances getBalances(UUID walletId);
+
+    /**
+     * Credits the agent commission of a completed payment (FR-17). The wallet
+     * module rejects a second credit for the same payment, so the commission
+     * is paid once even if the flow is retried.
+     *
+     * @param agentId the agent account holder whose wallet receives the money
+     */
+    void creditCommission(UUID agentId, BigDecimal amount, UUID paymentId);
 }

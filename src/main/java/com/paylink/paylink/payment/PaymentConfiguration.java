@@ -70,6 +70,7 @@ public class PaymentConfiguration {
     public PaymentService paymentService(
             BillInquiryRepository inquiries,
             BillerCatalogPort catalog,
+            FeePort fee,
             FraudPort fraud,
             WalletPort wallet,
             BillerPort biller,
@@ -80,6 +81,7 @@ public class PaymentConfiguration {
         return new PaymentServiceImpl(
                 inquiries,
                 catalog,
+                fee,
                 fraud,
                 wallet,
                 biller,

@@ -39,4 +39,17 @@ public class WalletServiceAdapter implements WalletPort {
     public WalletBalances getBalances(UUID walletId) {
         return wallet.getBalances(walletId);
     }
+
+    @Override
+    public void creditCommission(
+            UUID agentId,
+            BigDecimal amount,
+            UUID paymentId
+    ) {
+        wallet.creditCommission(
+                wallet.findWalletId(agentId),
+                amount,
+                paymentId
+        );
+    }
 }
