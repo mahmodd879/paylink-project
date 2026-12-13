@@ -23,6 +23,12 @@ public class SimulatedBillerPort implements BillerPort {
 
     private static final int MIN_BILL = 100;
     private static final int BILL_RANGE = 400;
+    private static final String DEMO_FIELD = "demo";
+    private static final String REFUSE_MODE = "REFUSE";
+    private static final String UNKNOWN_MODE = "UNKNOWN";
+    private static final String NORMAL_PREFIX = "SIM-";
+    private static final String REFUSE_PREFIX = "SIM-REFUSE-";
+    private static final String UNKNOWN_PREFIX = "SIM-UNKNOWN-";
 
     private final Clock clock;
 
@@ -43,7 +49,7 @@ public class SimulatedBillerPort implements BillerPort {
         BigDecimal amount = BigDecimal.valueOf(MIN_BILL + bucket)
                 .setScale(2, RoundingMode.HALF_UP);
 
-        String reference = "SIM-" + command.biller().serviceCode()
+        String reference = prefixFor(command) + command.biller().serviceCode()
                 + "-" + Integer.toHexString(seed & 0x7fffffff)
                 .toUpperCase(Locale.ROOT);
 
@@ -58,8 +64,26 @@ public class SimulatedBillerPort implements BillerPort {
 
     @Override
     public BillPaymentResult pay(BillPaymentCommand command) {
+        String reference = command.providerReference();
+
+        if (reference.startsWith(REFUSE_PREFIX)) {
+            return new BillPaymentResult(
+                    reference,
+                    BillPaymentStatus.REFUSED,
+                    "Biller refused the payment (demo)"
+            );
+        }
+
+        if (reference.startsWith(UNKNOWN_PREFIX)) {
+            return new BillPaymentResult(
+                    reference,
+                    BillPaymentStatus.UNKNOWN,
+                    "Biller did not answer (demo)"
+            );
+        }
+
         return new BillPaymentResult(
-                command.providerReference(),
+                reference,
                 BillPaymentStatus.SUCCESS,
                 "Payment accepted"
         );
@@ -67,6 +91,28 @@ public class SimulatedBillerPort implements BillerPort {
 
     @Override
     public BillPaymentStatus queryStatus(String providerReference) {
+        if (providerReference.startsWith(REFUSE_PREFIX)) {
+            return BillPaymentStatus.REFUSED;
+        }
+
         return BillPaymentStatus.SUCCESS;
+    }
+
+    /**
+     * Demo mode: an inquiry that sends {@code "demo": "REFUSE"} produces a
+     * reference the simulated biller refuses, and {@code "demo": "UNKNOWN"}
+     * one it cannot confirm on the first attempt. Any other input keeps the
+     * normal happy path.
+     */
+    private String prefixFor(BillInquiryCommand command) {
+        String mode = command.inputFields()
+                .getOrDefault(DEMO_FIELD, "")
+                .toUpperCase(Locale.ROOT);
+
+        return switch (mode) {
+            case REFUSE_MODE -> REFUSE_PREFIX;
+            case UNKNOWN_MODE -> UNKNOWN_PREFIX;
+            default -> NORMAL_PREFIX;
+        };
     }
 }
