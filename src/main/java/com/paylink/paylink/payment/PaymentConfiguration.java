@@ -13,6 +13,7 @@ import com.paylink.paylink.payment.port.WalletPort;
 import com.paylink.paylink.wallet.WalletService;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -76,7 +77,8 @@ public class PaymentConfiguration {
             BillerPort biller,
             PaymentRepository payments,
             PaymentStatusHistoryRepository history,
-            Clock clock
+            Clock clock,
+            ApplicationEventPublisher events
     ) {
         return new PaymentServiceImpl(
                 inquiries,
@@ -87,7 +89,8 @@ public class PaymentConfiguration {
                 biller,
                 payments,
                 history,
-                clock
+                clock,
+                events
         );
     }
 
@@ -107,7 +110,8 @@ public class PaymentConfiguration {
             WalletPort wallet,
             PaymentStatusHistoryRepository history,
             RetrySchedule schedule,
-            Clock clock
+            Clock clock,
+            ApplicationEventPublisher events
     ) {
         return new PaymentRetryServiceImpl(
                 payments,
@@ -116,7 +120,8 @@ public class PaymentConfiguration {
                 wallet,
                 history,
                 schedule,
-                clock
+                clock,
+                events
         );
     }
 }

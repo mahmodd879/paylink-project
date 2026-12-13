@@ -1,11 +1,14 @@
 package com.paylink.paylink.payment;
 
+import com.paylink.paylink.events.PaymentCompleted;
+import com.paylink.paylink.events.PaymentFailed;
 import com.paylink.paylink.payment.inquiry.BillInquiry;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
 import com.paylink.paylink.payment.port.BillPaymentStatus;
 import com.paylink.paylink.payment.port.BillerPort;
 import com.paylink.paylink.payment.port.WalletPort;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -34,6 +37,7 @@ public class PaymentRetryServiceImpl implements PaymentRetryService {
     private final PaymentStatusHistoryRepository history;
     private final RetrySchedule schedule;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public PaymentRetryServiceImpl(
             PaymentRepository payments,
@@ -42,7 +46,8 @@ public class PaymentRetryServiceImpl implements PaymentRetryService {
             WalletPort wallet,
             PaymentStatusHistoryRepository history,
             RetrySchedule schedule,
-            Clock clock
+            Clock clock,
+            ApplicationEventPublisher events
     ) {
         this.payments = Objects.requireNonNull(payments, "payments");
         this.inquiries = Objects.requireNonNull(inquiries, "inquiries");
@@ -51,6 +56,7 @@ public class PaymentRetryServiceImpl implements PaymentRetryService {
         this.history = Objects.requireNonNull(history, "history");
         this.schedule = Objects.requireNonNull(schedule, "schedule");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.events = Objects.requireNonNull(events, "events");
     }
 
     @Override
@@ -147,6 +153,14 @@ public class PaymentRetryServiceImpl implements PaymentRetryService {
         payment.markCompleted(inquiry.getProviderReference(), now);
         wallet.capture(payment.getHoldId());
         record(payment, before, "Biller confirmed payment after retry", now);
+
+        events.publishEvent(new PaymentCompleted(
+                payment.getPaymentId(),
+                payment.getCustomerId(),
+                payment.getReference(),
+                payment.getTotalAmount(),
+                now
+        ));
     }
 
     private void refund(Payment payment, LocalDateTime now) {
@@ -159,6 +173,15 @@ public class PaymentRetryServiceImpl implements PaymentRetryService {
         PaymentState failed = payment.getState();
         payment.markRefunded(now);
         record(payment, failed, "Hold released", now);
+
+        events.publishEvent(new PaymentFailed(
+                payment.getPaymentId(),
+                payment.getCustomerId(),
+                payment.getReference(),
+                payment.getTotalAmount(),
+                REFUSAL_REASON,
+                now
+        ));
     }
 
     private void keepUnknown(Payment payment, LocalDateTime now) {

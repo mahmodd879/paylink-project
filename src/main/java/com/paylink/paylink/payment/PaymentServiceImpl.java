@@ -1,5 +1,7 @@
 package com.paylink.paylink.payment;
 
+import com.paylink.paylink.events.PaymentCompleted;
+import com.paylink.paylink.events.PaymentFailed;
 import com.paylink.paylink.payment.inquiry.BillAmounts;
 import com.paylink.paylink.payment.inquiry.BillInquiry;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
@@ -19,6 +21,7 @@ import com.paylink.paylink.payment.port.FraudPort;
 import com.paylink.paylink.payment.port.WalletPort;
 import com.paylink.paylink.wallet.InsufficientFundsException;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -62,6 +65,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final PaymentRepository payments;
     private final PaymentStatusHistoryRepository history;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public PaymentServiceImpl(
             BillInquiryRepository inquiries,
@@ -72,7 +76,8 @@ public class PaymentServiceImpl implements PaymentService {
             BillerPort biller,
             PaymentRepository payments,
             PaymentStatusHistoryRepository history,
-            Clock clock
+            Clock clock,
+            ApplicationEventPublisher events
     ) {
         this.inquiries = Objects.requireNonNull(inquiries, "inquiries");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
@@ -83,6 +88,7 @@ public class PaymentServiceImpl implements PaymentService {
         this.payments = Objects.requireNonNull(payments, "payments");
         this.history = Objects.requireNonNull(history, "history");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.events = Objects.requireNonNull(events, "events");
     }
 
     @Override
@@ -265,6 +271,7 @@ public class PaymentServiceImpl implements PaymentService {
                 wallet.capture(payment.getHoldId());
                 creditAgentCommission(payment);
                 record(payment, before, "Biller confirmed payment", now);
+                publishCompleted(payment, now);
             }
             case REFUSED -> {
                 return refund(payment, result.message(), now);
@@ -308,6 +315,37 @@ public class PaymentServiceImpl implements PaymentService {
         );
     }
 
+    /**
+     * Announces a confirmed payment to the rest of the system. Listeners must
+     * use {@code @TransactionalEventListener(phase = AFTER_COMMIT)} so a
+     * notification is never sent for a payment that was rolled back.
+     */
+    private void publishCompleted(Payment payment, LocalDateTime now) {
+        events.publishEvent(new PaymentCompleted(
+                payment.getPaymentId(),
+                payment.getCustomerId(),
+                payment.getReference(),
+                payment.getTotalAmount(),
+                now
+        ));
+    }
+
+    /** Announces a confirmed failure whose hold has already been released. */
+    private void publishFailed(
+            Payment payment,
+            String reason,
+            LocalDateTime now
+    ) {
+        events.publishEvent(new PaymentFailed(
+                payment.getPaymentId(),
+                payment.getCustomerId(),
+                payment.getReference(),
+                payment.getTotalAmount(),
+                reason,
+                now
+        ));
+    }
+
     private PaymentView refund(
             Payment payment,
             String message,
@@ -326,6 +364,7 @@ public class PaymentServiceImpl implements PaymentService {
         record(payment, failed, "Hold released", now);
 
         payments.save(payment);
+        publishFailed(payment, reason, now);
         return view(payment);
     }
 
