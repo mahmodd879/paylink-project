@@ -1,7 +1,13 @@
 package com.paylink.paylink.payment;
 
-/** Looks up one payment and its history for support (FR-20). */
+import java.util.List;
+import java.util.UUID;
+
+/** Looks up payments for support and for the customer (FR-20). */
 public interface PaymentQueryService {
 
     PaymentDetailView findByReference(String reference);
+
+    /** Lists a customer's payments, newest first (FR-20). */
+    List<PaymentSummary> listByCustomer(UUID customerId);
 }

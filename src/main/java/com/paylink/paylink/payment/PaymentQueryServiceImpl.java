@@ -2,7 +2,9 @@ package com.paylink.paylink.payment;
 
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * Reads one payment and its full status trail by reference (FR-20).
@@ -41,5 +43,16 @@ public class PaymentQueryServiceImpl implements PaymentQueryService {
                         payment.getPaymentId()
                 )
         );
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PaymentSummary> listByCustomer(UUID customerId) {
+        Objects.requireNonNull(customerId, "customerId");
+
+        return payments.findByCustomerIdOrderByCreatedAtDesc(customerId)
+                .stream()
+                .map(PaymentSummary::from)
+                .toList();
     }
 }

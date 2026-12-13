@@ -4,6 +4,7 @@ import com.paylink.paylink.payment.PaymentDetailView;
 import com.paylink.paylink.payment.PaymentQueryService;
 import com.paylink.paylink.payment.PaymentRequest;
 import com.paylink.paylink.payment.PaymentService;
+import com.paylink.paylink.payment.PaymentSummary;
 import com.paylink.paylink.payment.PaymentView;
 import com.paylink.paylink.payment.port.BillerKey;
 
@@ -18,8 +19,12 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -67,5 +72,13 @@ public class PaymentController {
             @PathVariable String reference
     ) {
         return queryService.findByReference(reference);
+    }
+
+    @GetMapping("/payments")
+    @Operation(summary = "List one customer's payments, newest first (FR-20)")
+    public List<PaymentSummary> listByCustomer(
+            @RequestParam UUID customerId
+    ) {
+        return queryService.listByCustomer(customerId);
     }
 }
