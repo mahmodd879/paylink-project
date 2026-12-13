@@ -1,5 +1,8 @@
 package com.paylink.paylink.payment;
 
+import com.paylink.paylink.events.PaymentCompleted;
+import com.paylink.paylink.events.PaymentFailed;
+import com.paylink.paylink.events.RecordingEventPublisher;
 import com.paylink.paylink.payment.inquiry.BillAmounts;
 import com.paylink.paylink.payment.inquiry.BillInquiry;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
@@ -53,6 +56,8 @@ class PaymentRetryServiceImplTest {
     private final PaymentStatusHistoryRepository history =
             mock(PaymentStatusHistoryRepository.class);
     private final RetrySchedule schedule = RetrySchedule.defaultSchedule();
+    private final RecordingEventPublisher events =
+            new RecordingEventPublisher();
     private final Clock clock = Clock.fixed(
             Instant.parse("2026-12-10T10:00:00Z"),
             ZoneOffset.UTC
@@ -79,7 +84,8 @@ class PaymentRetryServiceImplTest {
                 wallet,
                 history,
                 schedule,
-                clock
+                clock,
+                events
         );
     }
 
@@ -299,5 +305,55 @@ class PaymentRetryServiceImplTest {
 
         assertEquals(0, service.processDueRetries());
         assertEquals(0, biller.statusQueries().size());
+    }
+
+    @Test
+    void retry_lateSuccess_publishesPaymentCompletedOnce() {
+
+        Payment payment = unknownPayment(PAYMENT_ID, CREATED_AT.minusMinutes(2));
+        when(payments.findById(PAYMENT_ID)).thenReturn(Optional.of(payment));
+        biller.respondToStatusWith(BillPaymentStatus.SUCCESS);
+
+        PaymentView view = service.retry(PAYMENT_ID);
+
+        List<PaymentCompleted> published =
+                events.eventsOfType(PaymentCompleted.class);
+
+        assertEquals(1, published.size());
+        assertEquals(view.paymentId(), published.get(0).paymentId());
+        assertEquals(CUSTOMER_ID, published.get(0).customerId());
+        assertEquals(0, TOTAL.compareTo(published.get(0).amount()));
+        assertEquals(0, events.eventsOfType(PaymentFailed.class).size());
+    }
+
+    @Test
+    void retry_lateRefusal_publishesPaymentFailedOnce() {
+
+        Payment payment = unknownPayment(PAYMENT_ID, CREATED_AT.minusMinutes(2));
+        when(payments.findById(PAYMENT_ID)).thenReturn(Optional.of(payment));
+        biller.respondToStatusWith(BillPaymentStatus.REFUSED);
+
+        PaymentView view = service.retry(PAYMENT_ID);
+
+        List<PaymentFailed> published =
+                events.eventsOfType(PaymentFailed.class);
+
+        assertEquals(1, published.size());
+        assertEquals(view.paymentId(), published.get(0).paymentId());
+        assertEquals(payment.getReference(), published.get(0).reference());
+        assertEquals("Biller refused the payment", published.get(0).reason());
+        assertEquals(0, events.eventsOfType(PaymentCompleted.class).size());
+    }
+
+    @Test
+    void retry_stillUnknown_publishesNoEvent() {
+
+        Payment payment = unknownPayment(PAYMENT_ID, CREATED_AT.minusMinutes(2));
+        when(payments.findById(PAYMENT_ID)).thenReturn(Optional.of(payment));
+        biller.respondToStatusWith(BillPaymentStatus.UNKNOWN);
+
+        service.retry(PAYMENT_ID);
+
+        assertEquals(0, events.events().size());
     }
 }

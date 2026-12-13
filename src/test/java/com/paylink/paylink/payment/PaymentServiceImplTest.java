@@ -1,5 +1,8 @@
 package com.paylink.paylink.payment;
 
+import com.paylink.paylink.events.PaymentCompleted;
+import com.paylink.paylink.events.PaymentFailed;
+import com.paylink.paylink.events.RecordingEventPublisher;
 import com.paylink.paylink.payment.inquiry.BillAmounts;
 import com.paylink.paylink.payment.inquiry.BillInquiry;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
@@ -73,6 +76,8 @@ class PaymentServiceImplTest {
             Instant.parse("2026-12-10T10:00:00Z"),
             ZoneOffset.UTC
     );
+    private final RecordingEventPublisher events =
+            new RecordingEventPublisher();
     private final Map<String, Payment> store = new HashMap<>();
 
     private PaymentServiceImpl service;
@@ -110,7 +115,8 @@ class PaymentServiceImplTest {
                 biller,
                 payments,
                 history,
-                clock
+                clock,
+                events
         );
     }
 
@@ -360,7 +366,8 @@ class PaymentServiceImplTest {
                 biller,
                 payments,
                 history,
-                clock
+                clock,
+                events
         );
 
         PaymentView view = poorService.pay(request());
@@ -519,5 +526,94 @@ class PaymentServiceImplTest {
         assertEquals(0, wallet.capturedHolds().size());
         assertEquals(0, new BigDecimal("1000.00").compareTo(
                 wallet.getBalances(WALLET_ID).availableBalance()));
+    }
+
+    @Test
+    void pay_success_publishesPaymentCompletedOnce() {
+
+        billerSucceeds();
+
+        PaymentView view = service.pay(request());
+
+        List<PaymentCompleted> published =
+                events.eventsOfType(PaymentCompleted.class);
+
+        assertEquals(1, published.size());
+        assertEquals(view.paymentId(), published.get(0).paymentId());
+        assertEquals(CUSTOMER_ID, published.get(0).customerId());
+        assertEquals(view.reference(), published.get(0).reference());
+        assertEquals(0, TOTAL.compareTo(published.get(0).amount()));
+        assertEquals(CREATED_AT, published.get(0).occurredAt());
+        assertEquals(0, events.eventsOfType(PaymentFailed.class).size());
+    }
+
+    @Test
+    void pay_billerRefuses_publishesPaymentFailedOnce() {
+
+        biller.respondToPaymentWith(new BillPaymentResult(
+                PROVIDER_REFERENCE,
+                BillPaymentStatus.REFUSED,
+                "Biller refused"
+        ));
+
+        PaymentView view = service.pay(request());
+
+        List<PaymentFailed> published =
+                events.eventsOfType(PaymentFailed.class);
+
+        assertEquals(1, published.size());
+        assertEquals(view.paymentId(), published.get(0).paymentId());
+        assertEquals(CUSTOMER_ID, published.get(0).customerId());
+        assertEquals(view.reference(), published.get(0).reference());
+        assertEquals("Biller refused", published.get(0).reason());
+        assertEquals(0, events.eventsOfType(PaymentCompleted.class).size());
+    }
+
+    @Test
+    void pay_insufficientFunds_publishesNoEvent() {
+
+        when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
+                .thenReturn(Optional.of(activeInquiry()));
+
+        FakeWalletPort poorWallet =
+                new FakeWalletPort(WALLET_ID, new BigDecimal("10.00"));
+        PaymentServiceImpl poorService = new PaymentServiceImpl(
+                inquiries,
+                catalog,
+                fees,
+                fraud,
+                poorWallet,
+                biller,
+                payments,
+                history,
+                clock,
+                events
+        );
+
+        poorService.pay(request());
+
+        assertEquals(0, events.events().size());
+    }
+
+    @Test
+    void pay_billerTimesOut_publishesNoEvent() {
+
+        biller.failPaymentWith(new BillerTimeoutException("Timeout"));
+
+        service.pay(request());
+
+        assertEquals(0, events.events().size());
+    }
+
+    @Test
+    void pay_replay_publishesNoSecondEvent() {
+
+        billerSucceeds();
+
+        service.pay(request());
+        service.pay(request());
+
+        assertEquals(1, events.eventsOfType(PaymentCompleted.class).size());
+        assertEquals(1, events.events().size());
     }
 }
