@@ -9,12 +9,37 @@ a slow or broken provider must never change a payment outcome (hard case #5).
 | Role | In PayLink |
 |---|---|
 | Subject | Payment Processing, through Spring's `ApplicationEventPublisher` |
-| Event | `PaymentCompleted`, `PaymentFailed` (package `events`, shared contract) |
+| Event | `PaymentCompleted`, `PaymentFailed`, `PaymentUnknown` (package `events`, shared contract) |
 | Observer | `PaymentNotificationListener` |
 | Worker | `NotificationDispatcher` (one `NotificationProvider` per channel) |
 
 Payment Processing only calls `publisher.publishEvent(...)`. It does not
 import anything from the `notification` package.
+
+## Publisher side (implemented in Phase 2)
+`PaymentServiceImpl` and `PaymentRetryServiceImpl` receive an
+`ApplicationEventPublisher` through their constructors and publish:
+
+- `PaymentCompleted` after the biller confirmed the payment and the hold was
+  captured (first attempt and late retry success).
+- `PaymentFailed` after a confirmed refusal, once the hold was released and the
+  payment reached `REFUNDED`.
+- `PaymentUnknown` the first time a payment moves to `UNKNOWN` because the
+  biller did not confirm the outcome (timeout/network error). The funds stay
+  held and the customer is told that the payment is still being processed. The
+  retry job keeps the payment `UNKNOWN` without publishing again, and the late
+  callback/retry publishes `PaymentCompleted` or `PaymentFailed`.
+- **No event** when a payment is rejected before any hold (fraud, insufficient
+  funds, expired inquiry) or when an idempotency key is replayed.
+
+The amount in both events is the amount the customer paid (`totalAmount`:
+bill plus fee). All publish methods document that listeners must use
+`AFTER_COMMIT`, so a rolled-back payment never notifies. Tests:
+`PaymentServiceImplTest` and `PaymentRetryServiceImplTest` use a
+`RecordingEventPublisher` and cover success, refusal, timeout, rejection and
+replay. `PaymentNotificationListenerTest` proves the listener forwards all three
+event types and swallows a dispatcher failure.
+
 
 ## Key decisions
 1. **`@TransactionalEventListener(AFTER_COMMIT)`**: a notification is sent

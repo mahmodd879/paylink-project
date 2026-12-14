@@ -7,6 +7,7 @@ skinparam linetype ortho
 ' 1. There is NO balance column. Available and held balances are SUMs of ledger_entry (FR-5).
 ' 2. ledger_entry is insert-only (no UPDATE, no DELETE).
 ' 3. Idempotency is enforced by UNIQUE (customer_id, idempotency_key) on payment (FR-10).
+'    The 24h replay window (configurable) is derived from created_at + retention; no extra column.
 ' 4. Fees, limits, and timeouts live in fee_rule / fee_tier / promotion / system_setting (FR-24).
 '    Wallet top-up limits are configured separately from bill-payment limits.
 ' 5. All money columns are NUMERIC(19,2), never floating point.
@@ -21,6 +22,9 @@ skinparam linetype ortho
 '     one initial attempt plus up to three retries per channel.
 ' 11. notification has no foreign keys (payment and customer belong to other modules).
 '     UNIQUE (payment_id, notification_type, channel) makes a duplicate event notify once.
+' 12. callback_log records every asynchronous biller delivery (APPLIED,
+'     DUPLICATE_IGNORED, REJECTED). Duplicate callbacks change nothing; the
+'     payment row is locked before the result is applied (hard case #6).
 
 ' ===================== Accounts and Wallet =====================
 entity account_holder {
@@ -178,6 +182,7 @@ entity bill_inquiry {
   --
   * customer_id : UUID <<FK>>
   * service_id : UUID <<FK>>
+  biller_code : VARCHAR(20) // ELECTRO | AQUA | TOPUPNET (V13)
   * input_values : JSON
   * bill_amount : NUMERIC(19,2)
   * service_fee : NUMERIC(19,2)
@@ -265,7 +270,7 @@ entity notification {
   --
   * customer_id : UUID // logical reference, no FK
   * payment_id : UUID // logical reference, no FK
-  * notification_type : VARCHAR(20) // PAYMENT_COMPLETED | PAYMENT_FAILED
+  * notification_type : VARCHAR(20) // PAYMENT_COMPLETED | PAYMENT_FAILED | PAYMENT_UNKNOWN
   * channel : VARCHAR(10) // SMS | PUSH | EMAIL; each channel tracked independently
   * message : VARCHAR(500)
   * status : VARCHAR(12) // PENDING | DELIVERED | UNDELIVERED
@@ -280,9 +285,10 @@ entity notification {
 entity callback_log {
   * id : UUID <<PK>>
   --
-  * payment_id : UUID <<FK>>
-  * biller_id : UUID <<FK>>
-  * payload : TEXT
+  * payment_reference : VARCHAR(40) // logical reference to payment.reference, no FK
+  * success : BOOLEAN // what the biller reported
+  biller_reference : VARCHAR(60)
+  failure_reason : VARCHAR(255)
   * outcome : VARCHAR(20) // APPLIED | DUPLICATE_IGNORED | REJECTED
   * received_at : TIMESTAMP
 }
@@ -367,8 +373,8 @@ refund_request |o--o| ledger_entry : "recorded via"
 ' ===================== Notification and Audit Relationships =====================
 customer ||..o{ notification : "receives (logical, no FK)"
 payment ||..o{ notification : "triggers (logical, no FK)"
-payment ||--o{ callback_log : "receives"
-biller ||--o{ callback_log : "sends"
+payment ||..o{ callback_log : "receives (logical, no FK)"
+biller ||..o{ callback_log : "sends (logical, no FK)"
 ledger_entry |o--o{ audit_log : "is audited by"
 
 ' ===================== Reconciliation Relationships =====================
@@ -418,6 +424,16 @@ note right of notification
 
   A duplicate event is ignored by
   UNIQUE (payment_id, notification_type, channel).
+end note
+
+note right of callback_log
+  Every asynchronous biller delivery
+  is logged: APPLIED, DUPLICATE_IGNORED
+  or REJECTED.
+
+  Duplicates change nothing: the payment
+  row is locked and only UNKNOWN can be
+  resolved (hard case #6).
 end note
 
 @enduml

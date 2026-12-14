@@ -31,4 +31,16 @@ public final class NotificationTemplates {
                 + " EGP failed: " + safeReason
                 + ". The held funds have been released to your wallet.";
     }
+
+    /**
+     * Used while the biller has not confirmed the outcome yet. The money is
+     * still held, so the message must not promise success or failure
+     * (FR-13, FR-14).
+     */
+    public static String unknown(String reference, BigDecimal amount) {
+        return "Your payment " + reference + " of "
+                + amount.toPlainString()
+                + " EGP is still being processed. The funds are held while "
+                + "we confirm the outcome with the biller.";
+    }
 }
