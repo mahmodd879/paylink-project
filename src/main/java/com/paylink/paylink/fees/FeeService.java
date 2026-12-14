@@ -11,6 +11,8 @@ import java.util.Objects;
 
 public class FeeService implements FeePort {
 
+    private static final int SCALE = 2;
+
     private final Map<BillerKey, FeeStrategy> strategies;
     private final BigDecimal commissionRate;
 
@@ -21,18 +23,25 @@ public class FeeService implements FeePort {
 
     @Override
     public FeeBreakdown calculateFee(BillerKey biller, BigDecimal amount) {
-        FeeStrategy strategy = strategies.get(biller);
-        if (strategy == null) {
-            throw new IllegalArgumentException("No fee strategy configured for " + biller);
-        }
-        BigDecimal fee = strategy.calculate(amount);
-        return new FeeBreakdown(fee, amount.add(fee));
+        Objects.requireNonNull(amount, "amount must not be null");
+        FeeStrategy strategy = strategyFor(biller);
+        BigDecimal fee = strategy.calculate(amount).setScale(SCALE, RoundingMode.HALF_UP);
+        BigDecimal total = amount.add(fee).setScale(SCALE, RoundingMode.HALF_UP);
+        return new FeeBreakdown(fee, total);
     }
 
     @Override
     public BigDecimal commission(FeeBreakdown breakdown) {
         return breakdown.fee()
                 .multiply(commissionRate)
-                .setScale(2, RoundingMode.HALF_UP);
+                .setScale(SCALE, RoundingMode.HALF_UP);
+    }
+
+    private FeeStrategy strategyFor(BillerKey biller) {
+        FeeStrategy strategy = strategies.get(biller);
+        if (strategy == null) {
+            throw new IllegalArgumentException("No fee strategy configured for " + biller);
+        }
+        return strategy;
     }
 }
