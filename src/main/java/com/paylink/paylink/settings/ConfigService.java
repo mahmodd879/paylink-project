@@ -11,6 +11,7 @@ import java.util.Objects;
 public class ConfigService {
 
     private static final String ENTITY_TYPE = "SYSTEM_SETTING";
+    private static final String AUDIT_REASON = "setting updated";
 
     private final SettingStore store;
     private final AuditService audit;
@@ -28,23 +29,31 @@ public class ConfigService {
     }
 
     public void updateDecimal(String actorId, String key, BigDecimal value) {
-        requireKey(key);
-        Objects.requireNonNull(value, "value must not be null");
-        if (value.signum() < 0) {
-            throw new IllegalArgumentException("Setting " + key + " must not be negative");
-        }
+        validate(key, value);
 
         String oldValue = store.find(key).orElse(null);
         String newValue = value.toPlainString();
         store.save(key, newValue);
 
+        auditUpdate(actorId, key, oldValue, newValue);
+    }
+
+    private void validate(String key, BigDecimal value) {
+        requireKey(key);
+        Objects.requireNonNull(value, "value must not be null");
+        if (value.signum() < 0) {
+            throw new IllegalArgumentException("Setting " + key + " must not be negative");
+        }
+    }
+
+    private void auditUpdate(String actorId, String key, String oldValue, String newValue) {
         audit.record(
                 AuditActorType.STAFF,
                 actorId,
                 AuditAction.SETTING_UPDATED,
                 ENTITY_TYPE,
                 key,
-                "setting updated",
+                AUDIT_REASON,
                 Map.of("old", String.valueOf(oldValue), "new", newValue));
     }
 
