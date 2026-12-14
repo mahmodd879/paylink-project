@@ -2,6 +2,7 @@ package com.paylink.paylink.payment;
 
 import com.paylink.paylink.events.PaymentCompleted;
 import com.paylink.paylink.events.PaymentFailed;
+import com.paylink.paylink.events.PaymentUnknown;
 import com.paylink.paylink.events.RecordingEventPublisher;
 import com.paylink.paylink.payment.inquiry.BillAmounts;
 import com.paylink.paylink.payment.inquiry.BillInquiry;
@@ -34,7 +35,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.verify;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
@@ -72,6 +77,8 @@ class PaymentServiceImplTest {
             mock(PaymentRepository.class);
     private final PaymentStatusHistoryRepository history =
             mock(PaymentStatusHistoryRepository.class);
+    private final BillerCallbackLogRepository callbackLogs =
+            mock(BillerCallbackLogRepository.class);
     private final Clock clock = Clock.fixed(
             Instant.parse("2026-12-10T10:00:00Z"),
             ZoneOffset.UTC
@@ -103,6 +110,9 @@ class PaymentServiceImplTest {
         when(history.save(any(PaymentStatusHistory.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
+        when(callbackLogs.save(any(BillerCallbackLog.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
         when(inquiries.findByInquiryIdAndCustomerId(INQUIRY_ID, CUSTOMER_ID))
                 .thenReturn(Optional.of(activeInquiry()));
 
@@ -115,6 +125,7 @@ class PaymentServiceImplTest {
                 biller,
                 payments,
                 history,
+                callbackLogs,
                 new PaymentProperties(),
                 clock,
                 events
@@ -421,6 +432,7 @@ class PaymentServiceImplTest {
                 biller,
                 payments,
                 history,
+                callbackLogs,
                 new PaymentProperties(),
                 clock,
                 events
@@ -643,6 +655,7 @@ class PaymentServiceImplTest {
                 biller,
                 payments,
                 history,
+                callbackLogs,
                 new PaymentProperties(),
                 clock,
                 events
@@ -654,13 +667,19 @@ class PaymentServiceImplTest {
     }
 
     @Test
-    void pay_billerTimesOut_publishesNoEvent() {
+    void pay_billerTimesOut_publishesPaymentUnknown() {
 
         biller.failPaymentWith(new BillerTimeoutException("Timeout"));
 
         service.pay(request());
 
-        assertEquals(0, events.events().size());
+        List<PaymentUnknown> unknown =
+                events.eventsOfType(PaymentUnknown.class);
+
+        assertEquals(1, unknown.size());
+        assertEquals("Timeout", unknown.get(0).reason());
+        assertEquals(0, events.eventsOfType(PaymentCompleted.class).size());
+        assertEquals(0, events.eventsOfType(PaymentFailed.class).size());
     }
 
     @Test
@@ -673,5 +692,276 @@ class PaymentServiceImplTest {
 
         assertEquals(1, events.eventsOfType(PaymentCompleted.class).size());
         assertEquals(1, events.events().size());
+    }
+
+    @Test
+    void applyBillerResult_unknownPaymentSuccess_completesAndCapturesOnce() {
+
+        Payment payment = unknownPayment();
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        BillerCallbackOutcome outcome = service.applyBillerResult(
+                "PAY-1",
+                true,
+                "BILLER-TX-1",
+                null
+        );
+
+        assertEquals(BillerCallbackOutcome.APPLIED, outcome);
+        assertEquals(PaymentState.COMPLETED, payment.getState());
+        assertEquals("BILLER-TX-1", payment.getBillerReference());
+        assertEquals(1, wallet.capturedHolds().size());
+        assertEquals(1, wallet.commissions().size());
+        assertEquals(1, events.eventsOfType(PaymentCompleted.class).size());
+    }
+
+    @Test
+    void applyBillerResult_unknownPaymentFailure_refundsAndPublishesFailed() {
+
+        Payment payment = unknownPayment();
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        BillerCallbackOutcome outcome = service.applyBillerResult(
+                "PAY-1",
+                false,
+                "BILLER-TX-1",
+                "Card declined"
+        );
+
+        assertEquals(BillerCallbackOutcome.APPLIED, outcome);
+        assertEquals(PaymentState.REFUNDED, payment.getState());
+        assertEquals("Card declined", payment.getFailureReason());
+        assertEquals(1, wallet.releasedHolds().size());
+        assertEquals(0, wallet.capturedHolds().size());
+        assertEquals(1, events.eventsOfType(PaymentFailed.class).size());
+    }
+
+    @Test
+    void applyBillerResult_duplicateSuccessCallback_isIgnored() {
+
+        Payment payment = unknownPayment();
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        service.applyBillerResult("PAY-1", true, "BILLER-TX-1", null);
+        BillerCallbackOutcome second = service.applyBillerResult(
+                "PAY-1",
+                true,
+                "BILLER-TX-2",
+                null
+        );
+
+        assertEquals(BillerCallbackOutcome.DUPLICATE_IGNORED, second);
+        assertEquals("BILLER-TX-1", payment.getBillerReference());
+        assertEquals(1, wallet.capturedHolds().size());
+        assertEquals(1, events.eventsOfType(PaymentCompleted.class).size());
+    }
+
+    @Test
+    void applyBillerResult_duplicateFailureCallback_isIgnored() {
+
+        Payment payment = unknownPayment();
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        service.applyBillerResult("PAY-1", false, null, "Card declined");
+        BillerCallbackOutcome second = service.applyBillerResult(
+                "PAY-1",
+                false,
+                null,
+                "Card declined"
+        );
+
+        assertEquals(BillerCallbackOutcome.DUPLICATE_IGNORED, second);
+        assertEquals(1, wallet.releasedHolds().size());
+        assertEquals(1, events.eventsOfType(PaymentFailed.class).size());
+    }
+
+    @Test
+    void applyBillerResult_failureForCompletedPayment_isRejected() {
+
+        Payment payment = unknownPayment();
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        service.applyBillerResult("PAY-1", true, "BILLER-TX-1", null);
+        BillerCallbackOutcome outcome = service.applyBillerResult(
+                "PAY-1",
+                false,
+                null,
+                "Late failure"
+        );
+
+        assertEquals(BillerCallbackOutcome.REJECTED, outcome);
+        assertEquals(PaymentState.COMPLETED, payment.getState());
+        assertEquals(0, wallet.releasedHolds().size());
+        assertEquals(1, events.events().size());
+    }
+
+    @Test
+    void applyBillerResult_paymentThatIsNotUnknown_isRejected() {
+
+        Payment payment = new Payment(
+                UUID.randomUUID(),
+                "PAY-1",
+                "idem-callback",
+                "hash",
+                CUSTOMER_ID,
+                WALLET_ID,
+                AGENT_ID,
+                SERVICE_ID,
+                INQUIRY_ID,
+                amounts(),
+                CREATED_AT
+        );
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        BillerCallbackOutcome outcome = service.applyBillerResult(
+                "PAY-1",
+                true,
+                "BILLER-TX-1",
+                null
+        );
+
+        assertEquals(BillerCallbackOutcome.REJECTED, outcome);
+        assertEquals(PaymentState.INITIATED, payment.getState());
+        assertEquals(0, wallet.capturedHolds().size());
+        assertEquals(0, events.events().size());
+    }
+
+    @Test
+    void applyBillerResult_blankBillerReference_fallsBackToThePaymentReference() {
+
+        Payment payment = unknownPayment();
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        service.applyBillerResult("PAY-1", true, "  ", null);
+
+        assertEquals("PAY-1", payment.getBillerReference());
+    }
+
+    @Test
+    void applyBillerResult_failureWithoutReason_usesADefaultReason() {
+
+        Payment payment = unknownPayment();
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        service.applyBillerResult("PAY-1", false, null, null);
+
+        assertEquals(
+                "Biller reported a failed payment",
+                payment.getFailureReason()
+        );
+    }
+
+    @Test
+    void applyBillerResult_unknownReference_isNotFound() {
+
+        when(payments.findByReferenceForUpdate("PAY-MISSING"))
+                .thenReturn(Optional.empty());
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.applyBillerResult(
+                        "PAY-MISSING",
+                        true,
+                        "BILLER-TX-1",
+                        null
+                )
+        );
+
+        assertTrue(exception.getMessage().contains("not found"));
+        assertEquals(0, wallet.capturedHolds().size());
+        assertEquals(0, events.events().size());
+    }
+
+    private BillerCallbackLog lastCallbackLog() {
+        ArgumentCaptor<BillerCallbackLog> captor =
+                ArgumentCaptor.forClass(BillerCallbackLog.class);
+        verify(callbackLogs, atLeastOnce()).save(captor.capture());
+
+        List<BillerCallbackLog> saved = captor.getAllValues();
+        return saved.get(saved.size() - 1);
+    }
+
+    @Test
+    void applyBillerResult_appliedCallback_isLogged() {
+
+        Payment payment = unknownPayment();
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        service.applyBillerResult("PAY-1", true, "BILLER-TX-1", null);
+
+        BillerCallbackLog callbackLog = lastCallbackLog();
+        assertEquals("PAY-1", callbackLog.getPaymentReference());
+        assertTrue(callbackLog.isSuccess());
+        assertEquals("BILLER-TX-1", callbackLog.getBillerReference());
+        assertEquals(BillerCallbackOutcome.APPLIED, callbackLog.getOutcome());
+        assertEquals(CREATED_AT, callbackLog.getReceivedAt());
+    }
+
+    @Test
+    void applyBillerResult_duplicateCallback_isLoggedAsIgnored() {
+
+        Payment payment = unknownPayment();
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        service.applyBillerResult("PAY-1", true, "BILLER-TX-1", null);
+        service.applyBillerResult("PAY-1", true, "BILLER-TX-2", null);
+
+        BillerCallbackLog callbackLog = lastCallbackLog();
+        assertEquals(
+                BillerCallbackOutcome.DUPLICATE_IGNORED,
+                callbackLog.getOutcome()
+        );
+        assertEquals("BILLER-TX-2", callbackLog.getBillerReference());
+    }
+
+    @Test
+    void applyBillerResult_rejectedCallback_isLoggedAsRejected() {
+
+        Payment payment = unknownPayment();
+        when(payments.findByReferenceForUpdate("PAY-1"))
+                .thenReturn(Optional.of(payment));
+
+        service.applyBillerResult("PAY-1", true, "BILLER-TX-1", null);
+        service.applyBillerResult("PAY-1", false, null, "Late failure");
+
+        BillerCallbackLog callbackLog = lastCallbackLog();
+        assertEquals(BillerCallbackOutcome.REJECTED, callbackLog.getOutcome());
+        assertEquals("Late failure", callbackLog.getFailureReason());
+        assertFalse(callbackLog.isSuccess());
+    }
+
+    private Payment unknownPayment() {
+        Payment payment = new Payment(
+                UUID.randomUUID(),
+                "PAY-1",
+                "idem-callback",
+                "hash",
+                CUSTOMER_ID,
+                WALLET_ID,
+                AGENT_ID,
+                SERVICE_ID,
+                INQUIRY_ID,
+                amounts(),
+                CREATED_AT.minusMinutes(5)
+        );
+        UUID holdId = wallet.hold(
+                WALLET_ID,
+                TOTAL,
+                payment.getPaymentId()
+        );
+        payment.markFundsHeld(holdId, CREATED_AT.minusMinutes(4));
+        payment.markSentToBiller(CREATED_AT.minusMinutes(3));
+        payment.markUnknown("Biller did not confirm", CREATED_AT.minusMinutes(2));
+        return payment;
     }
 }

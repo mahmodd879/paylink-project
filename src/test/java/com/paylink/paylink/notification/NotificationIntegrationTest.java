@@ -2,6 +2,7 @@ package com.paylink.paylink.notification;
 
 import com.paylink.paylink.events.PaymentCompleted;
 import com.paylink.paylink.events.PaymentFailed;
+import com.paylink.paylink.events.PaymentUnknown;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -187,6 +188,30 @@ class NotificationIntegrationTest {
                         paymentId
                 )
         );
+    }
+
+    @Test
+    void unknownPayment_shouldNotifyThatItIsStillProcessing() {
+
+        UUID paymentId = newPaymentId();
+
+        publisher.publishEvent(new PaymentUnknown(
+                paymentId,
+                UUID.randomUUID(),
+                "PAY-700",
+                new BigDecimal("205.00"),
+                "Biller did not confirm the payment",
+                LocalDateTime.now()
+        ));
+
+        String message = sms.sentMessages().get(0);
+
+        assertTrue(message.contains("PAY-700"));
+        assertTrue(message.contains("held"));
+
+        for (String channel : List.of("SMS", "EMAIL", "PUSH")) {
+            assertEquals("DELIVERED", row(paymentId, channel).get("status"));
+        }
     }
 
     private UUID newPaymentId() {

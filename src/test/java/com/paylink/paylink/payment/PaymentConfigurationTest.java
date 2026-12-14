@@ -44,6 +44,8 @@ class PaymentConfigurationTest {
                         () -> mock(PaymentRepository.class))
                 .withBean(PaymentStatusHistoryRepository.class,
                         () -> mock(PaymentStatusHistoryRepository.class))
+                .withBean(BillerCallbackLogRepository.class,
+                        () -> mock(BillerCallbackLogRepository.class))
                 .withBean(PaymentProperties.class,
                         PaymentProperties::new);
     }
