@@ -59,13 +59,51 @@ This is deliberately stricter than "allow reuse after 24h": a customer who
 wants to pay the same bill again must start a new inquiry and use a new key,
 which keeps the money trail unambiguous.
 
+## Asynchronous callback (FR-14, hard case #6)
+TopUpNet answers "accepted" and confirms later through a callback. The
+callback endpoint (Biller Integration) calls:
+
+```java
+BillerCallbackOutcome applyBillerResult(
+        String paymentReference,
+        boolean success,
+        String billerRef,
+        String failureReason
+);
+```
+
+Rules:
+
+- the payment row is locked (`findByReferenceForUpdate`) before it is read, so
+  two deliveries of the same callback cannot both capture or release the hold;
+- only a payment in `UNKNOWN` can be resolved; a late success captures the hold,
+  credits the agent commission and publishes `PaymentCompleted`, a failure
+  releases the hold and publishes `PaymentFailed`;
+- the same outcome again returns `DUPLICATE_IGNORED` and changes nothing;
+- a contradictory callback (success after `REFUNDED`, failure after
+  `COMPLETED`) or one that arrives before the payment is `UNKNOWN` returns
+  `REJECTED` and is left for support;
+- an unknown reference is `IllegalArgumentException` -> HTTP 404;
+- a missing biller reference falls back to our `PAY-...` reference;
+- every delivery is written to `callback_log` (V14) with its outcome, so the
+  duplicate is logged without being processed again (AC-02).
+
+A first move into `UNKNOWN` (timeout, network error) publishes
+`PaymentUnknown`; the hold stays reserved and the customer is told that the
+payment is still being processed. The final callback publishes
+`PaymentCompleted` or `PaymentFailed` exactly once.
+
 ## Tests
 `PaymentServiceImplTest`: replay inside the window returns the same payment
 without a second biller call, replay after the window throws
 `IdempotencyExpiredException` without holding or calling the biller, same key
 with a different request is rejected, a rejected payment leaves the inquiry
-`ACTIVE`. `PaymentPropertiesTest` pins the `24h` default, `PaymentTest` pins the
-derived expiry, and `PaymentControllerTest` proves the 409 response. The
-concurrency test proves that two parallel attempts create exactly two stored
-payments (one `COMPLETED`, one `REJECTED`) and never spend more than the wallet
-holds.
+`ACTIVE`. It also covers the callback: success captures once, failure refunds
+once, a duplicate callback is ignored, contradictions are rejected.
+`PaymentPropertiesTest` pins the `24h` default, `PaymentTest` pins the derived
+expiry, and `PaymentControllerTest` proves the 409 response. The
+`PaymentServiceImplTest` callback cases also assert the `callback_log` row
+(APPLIED, DUPLICATE_IGNORED, REJECTED), `PaymentNotificationListenerTest`
+covers the `PAYMENT_UNKNOWN` notification, and the concurrency test proves that
+two parallel attempts create exactly two stored payments (one `COMPLETED`, one
+`REJECTED`) and never spend more than the wallet holds.

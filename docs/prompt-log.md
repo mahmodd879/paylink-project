@@ -570,3 +570,54 @@ on an expired replay, and the original payment row is untouched.
 (derived expiry), two `PaymentServiceImplTest` cases (23h replays, 25h is
 rejected) and `PaymentControllerTest` (409) pass. Pattern note and ER diagram
 comments updated; no schema change, so no V14 and no image regeneration.
+
+---
+
+## 15. Asynchronous Biller Callback and PaymentUnknown Notification (Member 2)
+
+**Date:** 2026-12-14
+**Author:** Member 2 - Mariam
+**Stage:** Payment Processing (Phase 2), FR-14 / hard case #6, FR-22
+**Tool and Model:** OpenCode coding agent (DeepSeek V4.1 Flash)
+
+**Task:**
+
+Implement `PaymentService.applyBillerResult(String paymentReference,
+boolean success, String billerRef, String failureReason)` with TDD. TopUpNet
+confirms an asynchronous top-up or bill payment later, so the callback must move
+an `UNKNOWN` payment to `COMPLETED` or `REFUNDED`, ignore duplicates and log
+every delivery. Mahmoud may rename a request field; the adjustment is trivial.
+
+Then close the notification gap: Hafsa's `PaymentNotificationListener`
+subscribed only to `PaymentCompleted` and `PaymentFailed`. With her approval we
+added `PaymentUnknown` to the shared events, publish it from the payment side
+and add `onPaymentUnknown` to her listener.
+
+**Prompt Summary:**
+
+Asked the agent to write the failing tests first for success, failure,
+duplicate success, duplicate failure, contradiction and unknown reference, then
+implement. The same TDD pass adds `callback_log` (V14) because AC-02 says the
+duplicate must be *logged*, and `PaymentUnknown` + `NotificationType.PAYMENT_UNKNOWN`
+(V15 check constraint) so the notification side is ready like its siblings.
+
+**Summary of AI Answer and Issues Encountered:**
+
+The first test run failed with `Unknown hold` because the fake wallet did not
+know the hold created by the test helper; the helper now calls
+`wallet.hold(...)` and stores the returned id. Duplicate detection is based on
+the payment state (`COMPLETED` for a repeated success, `REFUNDED` for a repeated
+failure) while the row is locked with `findByReferenceForUpdate`; a
+contradictory callback returns `REJECTED` and changes nothing. `callback_log`
+stores all three outcomes for support. The `notification.notification_type`
+check constraint rejected `PAYMENT_UNKNOWN`, so V15 replaces it.
+
+The project had a test named `pay_billerTimesOut_publishesNoEvent`; it was
+updated to `pay_billerTimesOut_publishesPaymentUnknown`, and the observer note
+was corrected (the payment side now does publish while `UNKNOWN`).
+
+**Verdict:** Fixed - 318 unit tests pass locally with 0 Checkstyle violations
+(including 11 new callback tests, `callback_log` asserts and two
+`PaymentNotificationListenerTest` cases). Integration and repository tests
+(`NotificationIntegrationTest` with the new `PAYMENT_UNKNOWN` case) run in CI on
+PostgreSQL. ER diagram updated with the callback log shape.

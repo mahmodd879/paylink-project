@@ -50,7 +50,7 @@ $base = "http://localhost:8080/api/v1"
 | 3:00-4:10 | Pay + history + list | "FR-9/11/20: the state machine and the status trail." |
 | 4:10-5:10 | Duplicate click | "FR-10: same key, same answer, no second charge; different request with the same key is a 409." |
 | 5:10-6:10 | Biller refuses | "The hold is released, the payment passes FAILED then REFUNDED, and the event fires." |
-| 6:10-7:10 | Biller timeout | "UNKNOWN keeps the hold. The retry job asks the biller again; a late success captures the hold." |
+| 6:10-7:10 | Biller timeout | "UNKNOWN keeps the hold and sends one PaymentUnknown notification. The retry job asks the biller again; a late success captures the hold and notifies completion." |
 | 7:10-7:45 | Insufficient funds | "A business refusal is stored as REJECTED and the inquiry stays usable; no 500." |
 | 7:45-8:00 | CI + coverage | "The pipeline runs all tests on PostgreSQL and enforces the 70% JaCoCo gate." |
 
@@ -217,7 +217,10 @@ Invoke-RestMethod -Uri "$base/payments/unresolved"
 ```
 
 **Talking point:** while `UNKNOWN` the hold stays reserved; there is no
-auto-refund, and the payment appears in the support queue. The scheduled retry
+auto-refund, and the payment appears in the support queue. The payment side
+publishes `PaymentUnknown` once (Notifications sends it on SMS, email and push),
+and the late outcome publishes `PaymentCompleted` or `PaymentFailed`. The
+scheduled retry
 job asks for the status after the configured delay. For the demo, trigger the
 same check immediately through the support endpoint:
 
