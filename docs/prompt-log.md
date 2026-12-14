@@ -411,3 +411,213 @@ Added the two dependencies and `findWalletId`, copied the datasource settings in
 **Verdict:** Fixed — 193 tests pass, `mvn verify` passes the 70% JaCoCo gate, and registration works end to end.
 
 ---
+
+## 12. Phase 2 Payment Processing Module (Member 2)
+
+**Date:** 2026-12-13
+**Author:** Member 2 - Mariam
+**Stage:** Payment Processing (Phase 2)
+**Tool and Model:** OpenCode coding agent (DeepSeek V4.1 Flash)
+
+**Task:**
+
+Implement Bill Inquiry, pay orchestration, idempotency, the payment state
+machine, timeout/retry, the payment endpoints, agent commission, the customer
+payment list and the domain events, step by step with TDD, without breaking the
+modules owned by the other members.
+
+**Prompt Summary:**
+
+Asked the agent to work only on `feature/payment-processing-mariam`, follow the
+team order (ports and fakes first), write the failing test before each feature,
+and keep the wallet/catalog/fee/fraud modules as external ports. The agent was
+also asked to prove hard case #4 (two payments racing for one wallet) with a
+real transaction-boundary test.
+
+**Summary of AI Answer and Issues Encountered:**
+
+The module was delivered in small red/green commits. The concurrency test found
+three real defects that the mock-based tests could not see:
+
+1. `BillInquiryRepository.findByIdAndCustomerId` was invalid: the entity id is
+   `inquiryId`, so the application context would fail on a real database.
+2. `Payment.version` was a primitive `long`; Spring Data treated every new
+   payment as detached and issued `merge`, which produced
+   `ObjectOptimisticLockingFailureException` on the second save.
+3. `InsufficientFundsException` (a `RuntimeException`) marked the shared
+   transaction rollback-only, so the losing payment could never be stored as
+   `REJECTED`; the caller received a 500 instead.
+
+A fourth issue was caught during review: an added demo-mode test file
+overwrote the existing `SimulatedBillerPortTest`; the five original tests were
+restored and the new tests added on top.
+
+**Resolution:**
+
+Renamed the derived query to `findByInquiryIdAndCustomerId` and updated the
+callers; changed `version` to `Long`; added
+`@Transactional(noRollbackFor = InsufficientFundsException.class)` to
+`WalletServiceImpl.hold` after checking that the throw happens before any
+write, and informed Hafsa because that file belongs to her module. The
+concurrency test now passes on H2, all unit tests pass, and the simulated
+biller supports `demo=REFUSE` / `demo=UNKNOWN` for the demo video.
+
+**Verdict:** Fixed — 253 unit tests pass locally, the payment module is wired
+with simulated adapters, and the CI pipeline runs the full suite on PostgreSQL
+with the 70% JaCoCo gate.
+
+
+---
+
+## 13. Bridging the Payment Module to the Biller Adapters (Member 2)
+
+**Date:** 2026-12-13
+**Author:** Member 2 - Mariam
+**Stage:** Integration of `main` (biller adapters) into Payment Processing
+**Tool and Model:** OpenCode coding agent (DeepSeek V4.1 Flash)
+
+**Task:**
+
+After merging `main` into `feature/payment-processing-mariam`, connect the
+payment module to Mahmoud's `BillerAdapter` implementations without changing
+either contract, with TDD, and without breaking the deterministic demo.
+
+**Prompt Summary:**
+
+Asked the agent to pull the conflict-resolved merge from GitHub, inspect what
+the biller module added, and build a bridge from `payment.port.BillerPort` to
+`biller.BillerAdapterRegistry`. The agent had to keep the simulated biller as
+the default for tests and the demo, and to keep every Git write operation
+subject to the owner's approval.
+
+**Summary of AI Answer and Issues Encountered:**
+
+The inspection showed only two overlapping files (both
+`application.properties`), no migration collision, and two incompatible
+contracts:
+
+- Inquiry takes a `BillerKey` plus a map of input fields, while the adapters
+  take one `subscriberAccount`.
+- The adapters' `queryStatus` takes our payment reference, but the payment port
+  only passed the inquiry provider reference, which also cannot select a
+  biller.
+- `TIMEOUT` and `PENDING` had no equivalent on the payment side.
+
+The naive plan (`queryStatus(billerReference)`) could not work: a single string
+cannot tell the bridge whether to call ElectroCo, AquaCo or TopUpNet.
+
+**Resolution:**
+
+Added `PaymentBillerPortAdapter` (Adapter pattern) with an explicit translation
+table, `BillStatusQuery(billerCode, paymentReference)` as the new status method,
+and `bill_inquiry.biller_code` (V13) so the retry job can route the question to
+the biller that answered the inquiry. The retry now asks by
+`payment.getReference()`. Network failures during a debit become
+`BillerTimeoutException`, so the payment stays `UNKNOWN` and the hold is not
+released by accident.
+
+The mode is explicit (`paylink.payment.biller=simulated|real`); simulated stays
+the default so the database-free tests and the recorded demo never need the
+mock servers.
+
+**Verdict:** Fixed — `PaymentBillerPortAdapterTest` (19 tests) and the updated
+retry/configuration tests pass; 298 unit tests pass locally with 0 Checkstyle
+violations. The real path is demonstrated with `docker-compose` and the mock
+billers.
+
+
+---
+
+## 14. Idempotency Key Expiry Window (Member 2)
+
+**Date:** 2026-12-13
+**Author:** Member 2 - Mariam
+**Stage:** Payment Processing (Phase 2), FR-10 / Q-09
+**Tool and Model:** OpenCode coding agent (DeepSeek V4.1 Flash)
+
+**Task:**
+
+Address the review note on FR-10: the idempotency key and request hash live on
+the `payment` row with `UNIQUE (customer_id, idempotency_key)`, but Q-09 says keys
+are kept for 24 hours. Add an expiry (`expires_at` column or derived from
+`created_at`) and decide what happens when the window has passed.
+
+**Prompt Summary:**
+
+Asked the agent to implement the 24-hour window with TDD. The open product
+question was the behaviour after expiry; the owner chose "reject with HTTP 409
+expired" instead of allowing the key to be reused, so the financial trail stays
+unambiguous.
+
+**Summary of AI Answer and Issues Encountered:**
+
+The first idea (`idempotency_expires_at` column) would need V14 plus a backfill
+for existing payments, and the expiry would duplicate `created_at`. The chosen
+implementation derives it: `payment.created_at + paylink.payment.idempotency-retention`
+(default `24h`), so there is one source of truth and no migration.
+
+TDD red: four new tests failed to compile before the class, method and property
+existed (`IdempotencyExpiredException`, `Payment.idempotencyExpiresAt`,
+`PaymentProperties.getIdempotencyRetention`). Green: the service checks the
+window **before** the hash comparison, which keeps the semantics simple - an
+expired key is expired even for the original request.
+
+Mapping: `IdempotencyExpiredException -> HTTP 409` next to
+`IdempotencyConflictException`. Nothing is held, captured or sent to the biller
+on an expired replay, and the original payment row is untouched.
+
+**Verdict:** Fixed - `PaymentPropertiesTest` (default 24h), `PaymentTest`
+(derived expiry), two `PaymentServiceImplTest` cases (23h replays, 25h is
+rejected) and `PaymentControllerTest` (409) pass. Pattern note and ER diagram
+comments updated; no schema change, so no V14 and no image regeneration.
+
+---
+
+## 15. Asynchronous Biller Callback and PaymentUnknown Notification (Member 2)
+
+**Date:** 2026-12-14
+**Author:** Member 2 - Mariam
+**Stage:** Payment Processing (Phase 2), FR-14 / hard case #6, FR-22
+**Tool and Model:** OpenCode coding agent (DeepSeek V4.1 Flash)
+
+**Task:**
+
+Implement `PaymentService.applyBillerResult(String paymentReference,
+boolean success, String billerRef, String failureReason)` with TDD. TopUpNet
+confirms an asynchronous top-up or bill payment later, so the callback must move
+an `UNKNOWN` payment to `COMPLETED` or `REFUNDED`, ignore duplicates and log
+every delivery. Mahmoud may rename a request field; the adjustment is trivial.
+
+Then close the notification gap: Hafsa's `PaymentNotificationListener`
+subscribed only to `PaymentCompleted` and `PaymentFailed`. With her approval we
+added `PaymentUnknown` to the shared events, publish it from the payment side
+and add `onPaymentUnknown` to her listener.
+
+**Prompt Summary:**
+
+Asked the agent to write the failing tests first for success, failure,
+duplicate success, duplicate failure, contradiction and unknown reference, then
+implement. The same TDD pass adds `callback_log` (V14) because AC-02 says the
+duplicate must be *logged*, and `PaymentUnknown` + `NotificationType.PAYMENT_UNKNOWN`
+(V15 check constraint) so the notification side is ready like its siblings.
+
+**Summary of AI Answer and Issues Encountered:**
+
+The first test run failed with `Unknown hold` because the fake wallet did not
+know the hold created by the test helper; the helper now calls
+`wallet.hold(...)` and stores the returned id. Duplicate detection is based on
+the payment state (`COMPLETED` for a repeated success, `REFUNDED` for a repeated
+failure) while the row is locked with `findByReferenceForUpdate`; a
+contradictory callback returns `REJECTED` and changes nothing. `callback_log`
+stores all three outcomes for support. The `notification.notification_type`
+check constraint rejected `PAYMENT_UNKNOWN`, so V15 replaces it.
+
+The project had a test named `pay_billerTimesOut_publishesNoEvent`; it was
+updated to `pay_billerTimesOut_publishesPaymentUnknown`, and the observer note
+was corrected (the payment side now does publish while `UNKNOWN`).
+
+**Verdict:** Fixed - 318 unit tests pass locally with 0 Checkstyle violations
+(including 11 new callback tests, `callback_log` asserts and two
+`PaymentNotificationListenerTest` cases). Integration and repository tests
+(`NotificationIntegrationTest` with the new `PAYMENT_UNKNOWN` case) run in CI on
+PostgreSQL. ER diagram updated with the callback log shape.
