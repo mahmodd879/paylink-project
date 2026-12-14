@@ -14,17 +14,25 @@ public class SingleAmountRule implements FraudRule {
     public SingleAmountRule(BigDecimal min, BigDecimal max) {
         this.min = Objects.requireNonNull(min, "min must not be null");
         this.max = Objects.requireNonNull(max, "max must not be null");
+        if (min.compareTo(max) > 0) {
+            throw new IllegalArgumentException("min must not be greater than max");
+        }
     }
 
     @Override
     public FraudDecision check(FraudCheckRequest request) {
         BigDecimal amount = request.amount();
         if (amount.compareTo(min) < 0) {
-            return FraudDecision.reject("Amount is below the minimum of " + min.toPlainString() + " EGP");
+            return rejectAmount("below the minimum", min);
         }
         if (amount.compareTo(max) > 0) {
-            return FraudDecision.reject("Amount is above the maximum of " + max.toPlainString() + " EGP");
+            return rejectAmount("above the maximum", max);
         }
         return FraudDecision.allow();
+    }
+
+    private static FraudDecision rejectAmount(String relation, BigDecimal limit) {
+        return FraudDecision.reject(
+                "Amount is " + relation + " of " + limit.toPlainString() + " EGP");
     }
 }
