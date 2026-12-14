@@ -1,10 +1,18 @@
 package com.paylink.paylink.biller;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.paylink.paylink.payment.port.BillInquiryCommand;
+import com.paylink.paylink.payment.port.BillInquiryResult;
+import com.paylink.paylink.payment.port.BillPaymentCommand;
+import com.paylink.paylink.payment.port.BillPaymentResult;
+import com.paylink.paylink.payment.port.BillPaymentStatus;
+import com.paylink.paylink.payment.port.BillerTimeoutException;
+import com.paylink.paylink.payment.port.BillerUnavailableException;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.MediaType;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -19,66 +27,59 @@ public class TopUpNetAdapter implements BillerAdapter {
   }
 
   @Override
-  public BillerCode supportedBiller() {
-    return BillerCode.TOPUPNET;
+  public String billerCode() {
+    return "TOPUPNET";
   }
 
   @Override
-  public BillInquiryResult inquire(String subscriberAccount) {
-    InquiryResponse response =
-        restClient.get()
-            .uri("/api/v1/topup/inquiry/{phone}", subscriberAccount)
-            .retrieve()
-            .body(InquiryResponse.class);
-    boolean due = "DUE".equals(response.status());
-    return new BillInquiryResult(
-        BillerCode.TOPUPNET, subscriberAccount, response.carrier(), response.amountDue(), due);
-  }
-
-  @Override
-  public BillerPaymentResult pay(BillerPaymentRequest request) {
-    Map<String, Object> body = new LinkedHashMap<>();
-    body.put("paymentReference", request.paymentReference());
-    body.put("phoneNumber", request.subscriberAccount());
-    body.put("amount", request.amount());
-    body.put("callbackUrl", callbackUrl);
+  public BillInquiryResult inquire(BillInquiryCommand command) {
+    String phone = command.inputFields().get("phoneNumber");
     try {
-      PaymentResponse response =
-          restClient.post()
-              .uri("/api/v1/topup/pay")
-              .contentType(MediaType.APPLICATION_JSON)
-              .body(body)
-              .retrieve()
-              .body(PaymentResponse.class);
-      if ("ACCEPTED".equalsIgnoreCase(response.status()) || "PENDING".equalsIgnoreCase(response.status())) {
-        return BillerPaymentResult.pending(response.billerTransactionId());
-      }
-      if ("SUCCESS".equalsIgnoreCase(response.status())) {
-        return BillerPaymentResult.succeeded(response.billerTransactionId());
-      }
-      return BillerPaymentResult.failed(response.errorCode(), response.message());
+      InquiryResponse response = restClient.get().uri("/api/v1/topup/inquiry/{phone}", phone)
+          .retrieve().body(InquiryResponse.class);
+      return new BillInquiryResult(phone, command.biller(), response.amountDue(), response.carrier(), null);
+    } catch (ResourceAccessException e) {
+      throw new BillerTimeoutException("TopUpNet did not answer the inquiry in time");
     } catch (RestClientResponseException e) {
-      return BillerPaymentResult.failed("HTTP_" + e.getStatusCode().value(), e.getMessage());
+      throw new BillerUnavailableException("TopUpNet inquiry failed: HTTP " + e.getStatusCode().value());
     }
   }
 
   @Override
-  public BillerPaymentResult queryStatus(String paymentReference) {
+  public BillPaymentResult pay(BillPaymentCommand command) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("paymentReference", command.paymentReference());
+    body.put("phoneNumber", command.providerReference());
+    body.put("amount", command.amount());
+    body.put("callbackUrl", callbackUrl);
     try {
-      PaymentResponse response =
-          restClient.get()
-              .uri("/api/v1/topup/status/{ref}", paymentReference)
-              .retrieve()
-              .body(PaymentResponse.class);
-      if ("SUCCESS".equalsIgnoreCase(response.status())) {
-        return BillerPaymentResult.succeeded(response.billerTransactionId());
-      }
-      if ("PENDING".equalsIgnoreCase(response.status()) || "ACCEPTED".equalsIgnoreCase(response.status())) {
-        return BillerPaymentResult.pending(response.billerTransactionId());
-      }
-      return BillerPaymentResult.failed(response.errorCode(), response.message());
+      PaymentResponse response = restClient.post().uri("/api/v1/topup/pay")
+          .contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(PaymentResponse.class);
+      return new BillPaymentResult(response.billerTransactionId(), BillPaymentStatus.UNKNOWN,
+          "Accepted, waiting for callback");
+    } catch (ResourceAccessException e) {
+      return new BillPaymentResult(command.paymentReference(), BillPaymentStatus.UNKNOWN, "TopUpNet timeout");
     } catch (RestClientResponseException e) {
-      return BillerPaymentResult.failed("HTTP_" + e.getStatusCode().value(), e.getMessage());
+      return new BillPaymentResult(command.paymentReference(), BillPaymentStatus.REFUSED,
+          "HTTP " + e.getStatusCode().value());
+    }
+  }
+
+  @Override
+  public BillPaymentResult queryStatus(String paymentReference) {
+    try {
+      PaymentResponse response = restClient.get().uri("/api/v1/topup/status/{ref}", paymentReference)
+          .retrieve().body(PaymentResponse.class);
+      BillPaymentStatus status = switch (String.valueOf(response.status())) {
+        case "SUCCESS" -> BillPaymentStatus.SUCCESS;
+        case "FAILED" -> BillPaymentStatus.REFUSED;
+        default -> BillPaymentStatus.UNKNOWN;
+      };
+      return new BillPaymentResult(response.billerTransactionId(), status, response.message());
+    } catch (ResourceAccessException e) {
+      return new BillPaymentResult(paymentReference, BillPaymentStatus.UNKNOWN, "TopUpNet timeout");
+    } catch (RestClientResponseException e) {
+      return new BillPaymentResult(paymentReference, BillPaymentStatus.UNKNOWN, "HTTP " + e.getStatusCode().value());
     }
   }
 
@@ -86,6 +87,5 @@ public class TopUpNetAdapter implements BillerAdapter {
   record InquiryResponse(String carrier, BigDecimal amountDue, String status) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record PaymentResponse(
-      String billerTransactionId, String status, String errorCode, String message) {}
+  record PaymentResponse(String billerTransactionId, String status, String message) {}
 }

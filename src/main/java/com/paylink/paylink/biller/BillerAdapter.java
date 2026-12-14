@@ -1,12 +1,17 @@
 package com.paylink.paylink.biller;
 
+import com.paylink.paylink.payment.port.BillInquiryCommand;
+import com.paylink.paylink.payment.port.BillInquiryResult;
+import com.paylink.paylink.payment.port.BillPaymentCommand;
+import com.paylink.paylink.payment.port.BillPaymentResult;
+
 public interface BillerAdapter {
 
-  BillerCode supportedBiller();
+  String billerCode();
 
-  BillInquiryResult inquire(String subscriberAccount);
+  BillInquiryResult inquire(BillInquiryCommand command);
 
-  BillerPaymentResult pay(BillerPaymentRequest request);
+  BillPaymentResult pay(BillPaymentCommand command);
 
-  BillerPaymentResult queryStatus(String paymentReference);
+  BillPaymentResult queryStatus(String paymentReference);
 }
