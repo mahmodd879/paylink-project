@@ -2,6 +2,7 @@ package com.paylink.paylink.payment;
 
 import com.paylink.paylink.events.PaymentCompleted;
 import com.paylink.paylink.events.PaymentFailed;
+import com.paylink.paylink.events.PaymentUnknown;
 import com.paylink.paylink.payment.inquiry.BillAmounts;
 import com.paylink.paylink.payment.inquiry.BillInquiry;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
@@ -55,6 +56,8 @@ public class PaymentServiceImpl implements PaymentService {
             "Biller refused the payment";
     private static final String DEFAULT_UNKNOWN =
             "Biller did not confirm the payment";
+    private static final String DEFAULT_CALLBACK_FAILURE =
+            "Biller reported a failed payment";
     private static final String HASH_ALGORITHM = "SHA-256";
 
     private final BillInquiryRepository inquiries;
@@ -65,6 +68,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final BillerPort biller;
     private final PaymentRepository payments;
     private final PaymentStatusHistoryRepository history;
+    private final BillerCallbackLogRepository callbackLogs;
     private final Duration idempotencyRetention;
     private final Clock clock;
     private final ApplicationEventPublisher events;
@@ -78,6 +82,7 @@ public class PaymentServiceImpl implements PaymentService {
             BillerPort biller,
             PaymentRepository payments,
             PaymentStatusHistoryRepository history,
+            BillerCallbackLogRepository callbackLogs,
             PaymentProperties properties,
             Clock clock,
             ApplicationEventPublisher events
@@ -90,6 +95,10 @@ public class PaymentServiceImpl implements PaymentService {
         this.biller = Objects.requireNonNull(biller, "biller");
         this.payments = Objects.requireNonNull(payments, "payments");
         this.history = Objects.requireNonNull(history, "history");
+        this.callbackLogs = Objects.requireNonNull(
+                callbackLogs,
+                "callbackLogs"
+        );
         this.idempotencyRetention = Objects.requireNonNull(
                 properties,
                 "properties"
@@ -171,6 +180,99 @@ public class PaymentServiceImpl implements PaymentService {
         } catch (BillerTimeoutException | BillerUnavailableException exception) {
             return keepUnknown(payment, exception.getMessage(), now);
         }
+    }
+
+    @Override
+    @Transactional
+    public BillerCallbackOutcome applyBillerResult(
+            String paymentReference,
+            boolean success,
+            String billerRef,
+            String failureReason
+    ) {
+        if (paymentReference == null || paymentReference.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Payment reference cannot be blank"
+            );
+        }
+
+        Payment payment = payments.findByReferenceForUpdate(paymentReference)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Payment not found: " + paymentReference
+                ));
+
+        PaymentState state = payment.getState();
+        LocalDateTime now = LocalDateTime.now(clock);
+        BillerCallbackOutcome outcome;
+
+        if (isDuplicateCallback(state, success)) {
+            outcome = BillerCallbackOutcome.DUPLICATE_IGNORED;
+
+        } else if (state != PaymentState.UNKNOWN) {
+            outcome = BillerCallbackOutcome.REJECTED;
+
+        } else if (success) {
+            completeFromCallback(payment, billerRef, now);
+            outcome = BillerCallbackOutcome.APPLIED;
+
+        } else {
+            refund(
+                    payment,
+                    callbackFailureReason(failureReason),
+                    now
+            );
+            outcome = BillerCallbackOutcome.APPLIED;
+        }
+
+        callbackLogs.save(BillerCallbackLog.of(
+                paymentReference,
+                success,
+                billerRef,
+                failureReason,
+                outcome,
+                now
+        ));
+
+        return outcome;
+    }
+
+    private static boolean isDuplicateCallback(
+            PaymentState state,
+            boolean success
+    ) {
+        return success
+                ? state == PaymentState.COMPLETED
+                : state == PaymentState.REFUNDED;
+    }
+
+    private static String callbackFailureReason(String failureReason) {
+        return failureReason == null || failureReason.isBlank()
+                ? DEFAULT_CALLBACK_FAILURE
+                : failureReason;
+    }
+
+    /**
+     * A late success captures the hold that was kept while the payment was
+     * UNKNOWN. The provider reference falls back to our own reference when the
+     * callback does not carry one.
+     */
+    private void completeFromCallback(
+            Payment payment,
+            String billerRef,
+            LocalDateTime now
+    ) {
+        String reference = billerRef == null || billerRef.isBlank()
+                ? payment.getReference()
+                : billerRef;
+
+        PaymentState before = payment.getState();
+        payment.markCompleted(reference, now);
+        wallet.capture(payment.getHoldId());
+        creditAgentCommission(payment);
+        record(payment, before, "Biller callback confirmed payment", now);
+
+        payments.save(payment);
+        publishCompleted(payment, now);
     }
 
     private PaymentView replay(
@@ -400,6 +502,20 @@ public class PaymentServiceImpl implements PaymentService {
         record(payment, before, reason, now);
 
         payments.save(payment);
+
+        // Only the first move into UNKNOWN is news for the customer; the
+        // retry job keeps the payment UNKNOWN without re-notifying.
+        if (before != PaymentState.UNKNOWN) {
+            events.publishEvent(new PaymentUnknown(
+                    payment.getPaymentId(),
+                    payment.getCustomerId(),
+                    payment.getReference(),
+                    payment.getTotalAmount(),
+                    reason,
+                    now
+            ));
+        }
+
         return view(payment);
     }
 

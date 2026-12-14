@@ -96,6 +96,7 @@ public class PaymentConfiguration {
             BillerPort biller,
             PaymentRepository payments,
             PaymentStatusHistoryRepository history,
+            BillerCallbackLogRepository callbackLogs,
             PaymentProperties properties,
             Clock clock,
             ApplicationEventPublisher events
@@ -109,6 +110,7 @@ public class PaymentConfiguration {
                 biller,
                 payments,
                 history,
+                callbackLogs,
                 properties,
                 clock,
                 events

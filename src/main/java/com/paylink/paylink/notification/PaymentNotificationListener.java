@@ -2,6 +2,7 @@ package com.paylink.paylink.notification;
 
 import com.paylink.paylink.events.PaymentCompleted;
 import com.paylink.paylink.events.PaymentFailed;
+import com.paylink.paylink.events.PaymentUnknown;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -66,6 +67,27 @@ public class PaymentNotificationListener {
             );
         } catch (RuntimeException exception) {
             LOG.error("Could not notify for failed payment {}",
+                    event.paymentId(), exception);
+        }
+    }
+
+    @TransactionalEventListener(
+            phase = TransactionPhase.AFTER_COMMIT,
+            fallbackExecution = true
+    )
+    public void onPaymentUnknown(PaymentUnknown event) {
+        try {
+            dispatcher.dispatch(
+                    event.paymentId(),
+                    event.customerId(),
+                    NotificationType.PAYMENT_UNKNOWN,
+                    NotificationTemplates.unknown(
+                            event.reference(),
+                            event.amount()
+                    )
+            );
+        } catch (RuntimeException exception) {
+            LOG.error("Could not notify for unknown payment {}",
                     event.paymentId(), exception);
         }
     }
