@@ -1,14 +1,23 @@
 package com.paylink.paylink.settings;
 
+import com.paylink.paylink.audit.AuditAction;
+import com.paylink.paylink.audit.AuditActorType;
+import com.paylink.paylink.audit.AuditService;
+
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Objects;
 
 public class ConfigService {
 
-    private final SettingStore store;
+    private static final String ENTITY_TYPE = "SYSTEM_SETTING";
 
-    public ConfigService(SettingStore store) {
+    private final SettingStore store;
+    private final AuditService audit;
+
+    public ConfigService(SettingStore store, AuditService audit) {
         this.store = Objects.requireNonNull(store, "store must not be null");
+        this.audit = Objects.requireNonNull(audit, "audit must not be null");
     }
 
     public BigDecimal getDecimal(String key) {
@@ -18,13 +27,25 @@ public class ConfigService {
         return parseDecimal(key, raw);
     }
 
-    public void updateDecimal(String key, BigDecimal value) {
+    public void updateDecimal(String actorId, String key, BigDecimal value) {
         requireKey(key);
         Objects.requireNonNull(value, "value must not be null");
         if (value.signum() < 0) {
             throw new IllegalArgumentException("Setting " + key + " must not be negative");
         }
-        store.save(key, value.toPlainString());
+
+        String oldValue = store.find(key).orElse(null);
+        String newValue = value.toPlainString();
+        store.save(key, newValue);
+
+        audit.record(
+                AuditActorType.STAFF,
+                actorId,
+                AuditAction.SETTING_UPDATED,
+                ENTITY_TYPE,
+                key,
+                "setting updated",
+                Map.of("old", String.valueOf(oldValue), "new", newValue));
     }
 
     private static void requireKey(String key) {
