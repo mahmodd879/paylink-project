@@ -1,6 +1,7 @@
 package com.paylink.paylink.payment;
 
 import com.paylink.paylink.biller.BillerAdapterRegistry;
+import com.paylink.paylink.biller.BillerProperties;
 import com.paylink.paylink.payment.adapter.PaymentBillerPortAdapter;
 import com.paylink.paylink.payment.adapter.WalletServiceAdapter;
 import com.paylink.paylink.payment.adapter.simulated.SimulatedAdaptersConfiguration;
@@ -14,6 +15,7 @@ import com.paylink.paylink.payment.port.FraudPort;
 import com.paylink.paylink.payment.port.WalletPort;
 import com.paylink.paylink.wallet.WalletService;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.ApplicationEventPublisher;
@@ -58,8 +60,9 @@ public class PaymentConfiguration {
             name = "biller",
             havingValue = "real"
     )
-    public BillerPort realBillerPort(BillerAdapterRegistry registry) {
-        return new PaymentBillerPortAdapter(registry);
+    public BillerPort realBillerPort(BillerAdapterRegistry registry, ObjectProvider<BillerProperties> properties) {
+        int capacity = properties.getIfAvailable() != null ? properties.getIfAvailable().effectiveMaxConcurrentCalls() : 250;
+        return new PaymentBillerPortAdapter(registry, capacity);
     }
 
     @Bean
