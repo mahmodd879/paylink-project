@@ -14,6 +14,7 @@ import com.paylink.paylink.payment.port.BillPaymentCommand;
 import com.paylink.paylink.payment.port.BillPaymentStatus;
 import com.paylink.paylink.payment.port.BillStatusQuery;
 import com.paylink.paylink.payment.port.BillerKey;
+import com.paylink.paylink.payment.port.BillerTimeoutException;
 import com.paylink.paylink.payment.port.BillerUnavailableException;
 
 import java.math.BigDecimal;
@@ -24,8 +25,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.web.client.ResourceAccessException;
 
 class PaymentBillerPortAdapterBulkheadTest {
 
@@ -115,7 +118,6 @@ class PaymentBillerPortAdapterBulkheadTest {
 
             aquaEntered.await(2, TimeUnit.SECONDS);
 
-            // Second concurrent AQUA call must be rejected immediately by bulkhead
             assertThrows(BillerUnavailableException.class, () -> port.pay(
                     new BillPaymentCommand(
                             "WTR-2",
@@ -125,7 +127,6 @@ class PaymentBillerPortAdapterBulkheadTest {
                     )
             ));
 
-            // Meanwhile ELECTROCO must proceed unaffected
             var electroResult = port.inquire(
                     new BillInquiryCommand(
                             new BillerKey("ELECTRO", "ELECTRICITY"),
@@ -134,7 +135,6 @@ class PaymentBillerPortAdapterBulkheadTest {
             );
             assertEquals("Ahmed", electroResult.customerName());
 
-            // Status query on saturated AQUA safely degrades to UNKNOWN
             assertEquals(
                     BillPaymentStatus.UNKNOWN,
                     port.queryStatus(new BillStatusQuery("AQUA", "PAY-2"))
@@ -145,6 +145,67 @@ class PaymentBillerPortAdapterBulkheadTest {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void shouldReleasePermitWhenAdapterThrowsTimeoutException() {
+        AtomicBoolean shouldFail = new AtomicBoolean(true);
+
+        BillerAdapter flakyElectroAdapter = new BillerAdapter() {
+            @Override
+            public BillerCode supportedBiller() {
+                return BillerCode.ELECTROCO;
+            }
+
+            @Override
+            public BillInquiryResult inquire(String subscriberAccount) {
+                return new BillInquiryResult(
+                        BillerCode.ELECTROCO,
+                        subscriberAccount,
+                        "Ahmed",
+                        new BigDecimal("350.00"),
+                        true
+                );
+            }
+
+            @Override
+            public BillerPaymentResult pay(BillerPaymentRequest request) {
+                if (shouldFail.get()) {
+                    throw new ResourceAccessException("Read timed out");
+                }
+                return BillerPaymentResult.succeeded("ELC-OK");
+            }
+
+            @Override
+            public BillerPaymentResult queryStatus(String paymentReference) {
+                return BillerPaymentResult.succeeded("ELC-OK");
+            }
+        };
+
+        BillerAdapterRegistry registry =
+                new BillerAdapterRegistry(List.of(flakyElectroAdapter));
+        PaymentBillerPortAdapter port =
+                new PaymentBillerPortAdapter(registry, 1);
+
+        assertThrows(BillerTimeoutException.class, () -> port.pay(
+                new BillPaymentCommand(
+                        "ELC-1",
+                        new BillerKey("ELECTRO", "ELECTRICITY"),
+                        new BigDecimal("350.00"),
+                        "PAY-1"
+                )
+        ));
+
+        shouldFail.set(false);
+        var secondResult = port.pay(
+                new BillPaymentCommand(
+                        "ELC-2",
+                        new BillerKey("ELECTRO", "ELECTRICITY"),
+                        new BigDecimal("350.00"),
+                        "PAY-2"
+                )
+        );
+        assertEquals(BillPaymentStatus.SUCCESS, secondResult.status());
     }
 
     @Test

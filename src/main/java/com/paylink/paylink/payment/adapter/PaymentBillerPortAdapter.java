@@ -21,16 +21,16 @@ import com.paylink.paylink.payment.port.UnknownBillerServiceException;
 import org.springframework.web.client.ResourceAccessException;
 
 import java.math.BigDecimal;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.function.Supplier;
 
 public class PaymentBillerPortAdapter implements BillerPort {
 
-    private static final int DEFAULT_MAX_CONCURRENT_CALLS = 10;
+    private static final int DEFAULT_MAX_CONCURRENT_CALLS = 250;
 
     private static final Map<String, BillerCode> BILLER_CODES = Map.of(
             "ELECTRO", BillerCode.ELECTROCO,
@@ -54,7 +54,9 @@ public class PaymentBillerPortAdapter implements BillerPort {
             "Biller refused the payment";
 
     private final BillerAdapterRegistry registry;
-    private final Map<BillerCode, Semaphore> bulkheads;
+    private final int maxConcurrentCallsPerBiller;
+    private final ConcurrentHashMap<BillerCode, Semaphore> bulkheads =
+            new ConcurrentHashMap<>();
 
     public PaymentBillerPortAdapter(BillerAdapterRegistry registry) {
         this(registry, DEFAULT_MAX_CONCURRENT_CALLS);
@@ -70,15 +72,7 @@ public class PaymentBillerPortAdapter implements BillerPort {
                     "maxConcurrentCallsPerBiller must be positive"
             );
         }
-        Map<BillerCode, Semaphore> semaphores =
-                new EnumMap<>(BillerCode.class);
-        for (BillerCode code : BillerCode.values()) {
-            semaphores.put(
-                    code,
-                    new Semaphore(maxConcurrentCallsPerBiller, true)
-            );
-        }
-        this.bulkheads = Map.copyOf(semaphores);
+        this.maxConcurrentCallsPerBiller = maxConcurrentCallsPerBiller;
     }
 
     @Override
@@ -174,7 +168,10 @@ public class PaymentBillerPortAdapter implements BillerPort {
     }
 
     private <T> T executeWithBulkhead(BillerCode code, Supplier<T> action) {
-        Semaphore semaphore = bulkheads.get(code);
+        Semaphore semaphore = bulkheads.computeIfAbsent(
+                code,
+                ignored -> new Semaphore(maxConcurrentCallsPerBiller)
+        );
         if (!semaphore.tryAcquire()) {
             throw new BillerUnavailableException(
                     "Biller " + code + " bulkhead capacity exceeded"

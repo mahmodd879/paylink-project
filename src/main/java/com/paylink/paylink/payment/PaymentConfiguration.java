@@ -61,7 +61,7 @@ public class PaymentConfiguration {
             havingValue = "real"
     )
     public BillerPort realBillerPort(BillerAdapterRegistry registry, ObjectProvider<BillerProperties> properties) {
-        int capacity = properties.getIfAvailable() != null ? properties.getIfAvailable().effectiveMaxConcurrentCalls() : 10;
+        int capacity = properties.getIfAvailable() != null ? properties.getIfAvailable().effectiveMaxConcurrentCalls() : 250;
         return new PaymentBillerPortAdapter(registry, capacity);
     }
 
