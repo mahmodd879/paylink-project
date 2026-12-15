@@ -10,4 +10,10 @@ public record BillerProperties(
     String topupnetBaseUrl,
     String topupnetCallbackUrl,
     Duration connectTimeout,
-    Duration readTimeout) {}
+    Duration readTimeout,
+    Integer maxConcurrentCalls) {
+
+  public int effectiveMaxConcurrentCalls() {
+    return (maxConcurrentCalls == null || maxConcurrentCalls <= 0) ? 10 : maxConcurrentCalls;
+  }
+}

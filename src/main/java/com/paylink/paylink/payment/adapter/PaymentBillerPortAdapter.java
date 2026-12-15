@@ -21,27 +21,16 @@ import com.paylink.paylink.payment.port.UnknownBillerServiceException;
 import org.springframework.web.client.ResourceAccessException;
 
 import java.math.BigDecimal;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Semaphore;
+import java.util.function.Supplier;
 
-/**
- * Adapter between the payment module and the biller module (Adapter and
- * Ports &amp; Adapters patterns). The bridge lives in the payment module on
- * purpose: Mahmoud's adapters stay untouched, and the translation between
- * biller keys, subscriber accounts and outcome names exists in one place.
- *
- * <p>Money-safety rules encoded here:</p>
- * <ul>
- *     <li>{@code TIMEOUT} and network failures on a debit become
- *     {@link BillerTimeoutException}, so the payment stays {@code UNKNOWN}
- *     and the hold stays reserved.</li>
- *     <li>A status check that times out stays {@code UNKNOWN}; it never
- *     invents a refusal.</li>
- *     <li>A failed inquiry is a 503, not a rejected payment.</li>
- * </ul>
- */
 public class PaymentBillerPortAdapter implements BillerPort {
+
+    private static final int DEFAULT_MAX_CONCURRENT_CALLS = 10;
 
     private static final Map<String, BillerCode> BILLER_CODES = Map.of(
             "ELECTRO", BillerCode.ELECTROCO,
@@ -65,9 +54,31 @@ public class PaymentBillerPortAdapter implements BillerPort {
             "Biller refused the payment";
 
     private final BillerAdapterRegistry registry;
+    private final Map<BillerCode, Semaphore> bulkheads;
 
     public PaymentBillerPortAdapter(BillerAdapterRegistry registry) {
+        this(registry, DEFAULT_MAX_CONCURRENT_CALLS);
+    }
+
+    public PaymentBillerPortAdapter(
+            BillerAdapterRegistry registry,
+            int maxConcurrentCallsPerBiller
+    ) {
         this.registry = Objects.requireNonNull(registry, "registry");
+        if (maxConcurrentCallsPerBiller <= 0) {
+            throw new IllegalArgumentException(
+                    "maxConcurrentCallsPerBiller must be positive"
+            );
+        }
+        Map<BillerCode, Semaphore> semaphores =
+                new EnumMap<>(BillerCode.class);
+        for (BillerCode code : BillerCode.values()) {
+            semaphores.put(
+                    code,
+                    new Semaphore(maxConcurrentCallsPerBiller, true)
+            );
+        }
+        this.bulkheads = Map.copyOf(semaphores);
     }
 
     @Override
@@ -77,14 +88,16 @@ public class PaymentBillerPortAdapter implements BillerPort {
         BillerCode code = billerCode(command.biller());
         String account = subscriberAccount(code, command.inputFields());
 
-        com.paylink.paylink.biller.BillInquiryResult bill;
-        try {
-            bill = registry.getAdapter(code).inquire(account);
-        } catch (ResourceAccessException exception) {
-            throw new BillerUnavailableException(
-                    "Biller " + code + " is not reachable"
-            );
-        }
+        com.paylink.paylink.biller.BillInquiryResult bill =
+                executeWithBulkhead(code, () -> {
+                    try {
+                        return registry.getAdapter(code).inquire(account);
+                    } catch (ResourceAccessException exception) {
+                        throw new BillerUnavailableException(
+                                "Biller " + code + " is not reachable"
+                        );
+                    }
+                });
 
         return new BillInquiryResult(
                 account,
@@ -102,18 +115,19 @@ public class PaymentBillerPortAdapter implements BillerPort {
         BillerCode code = billerCode(command.biller());
         BillerAdapter adapter = registry.getAdapter(code);
 
-        BillerPaymentResult result;
-        try {
-            result = adapter.pay(new BillerPaymentRequest(
-                    command.paymentReference(),
-                    command.providerReference(),
-                    command.amount()
-            ));
-        } catch (ResourceAccessException exception) {
-            throw new BillerTimeoutException(
-                    "Biller " + code + " did not answer"
-            );
-        }
+        BillerPaymentResult result = executeWithBulkhead(code, () -> {
+            try {
+                return adapter.pay(new BillerPaymentRequest(
+                        command.paymentReference(),
+                        command.providerReference(),
+                        command.amount()
+                ));
+            } catch (ResourceAccessException exception) {
+                throw new BillerTimeoutException(
+                        "Biller " + code + " did not answer"
+                );
+            }
+        });
 
         return switch (result.status()) {
             case SUCCEEDED -> new BillPaymentResult(
@@ -144,16 +158,32 @@ public class PaymentBillerPortAdapter implements BillerPort {
         BillerCode code = billerCode(query.billerCode());
 
         try {
-            BillerPaymentResult result = registry.getAdapter(code)
-                    .queryStatus(query.paymentReference());
+            return executeWithBulkhead(code, () -> {
+                BillerPaymentResult result = registry.getAdapter(code)
+                        .queryStatus(query.paymentReference());
 
-            return switch (result.status()) {
-                case SUCCEEDED -> BillPaymentStatus.SUCCESS;
-                case PENDING, TIMEOUT -> BillPaymentStatus.UNKNOWN;
-                case FAILED -> BillPaymentStatus.REFUSED;
-            };
-        } catch (ResourceAccessException exception) {
+                return switch (result.status()) {
+                    case SUCCEEDED -> BillPaymentStatus.SUCCESS;
+                    case PENDING, TIMEOUT -> BillPaymentStatus.UNKNOWN;
+                    case FAILED -> BillPaymentStatus.REFUSED;
+                };
+            });
+        } catch (ResourceAccessException | BillerUnavailableException exception) {
             return BillPaymentStatus.UNKNOWN;
+        }
+    }
+
+    private <T> T executeWithBulkhead(BillerCode code, Supplier<T> action) {
+        Semaphore semaphore = bulkheads.get(code);
+        if (!semaphore.tryAcquire()) {
+            throw new BillerUnavailableException(
+                    "Biller " + code + " bulkhead capacity exceeded"
+            );
+        }
+        try {
+            return action.get();
+        } finally {
+            semaphore.release();
         }
     }
 
