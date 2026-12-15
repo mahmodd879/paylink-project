@@ -22,6 +22,7 @@ import org.springframework.web.client.ResourceAccessException;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -32,22 +33,16 @@ public class PaymentBillerPortAdapter implements BillerPort {
 
     private static final int DEFAULT_MAX_CONCURRENT_CALLS = 250;
 
-    private static final Map<String, BillerCode> BILLER_CODES = Map.of(
+    private static final Map<String, BillerCode> BILLER_ALIASES = Map.of(
             "ELECTRO", BillerCode.ELECTROCO,
-            "AQUA", BillerCode.AQUACO,
-            "TOPUPNET", BillerCode.TOPUPNET
-    );
-
-    private static final Map<BillerCode, String> ACCOUNT_FIELDS = Map.of(
-            BillerCode.ELECTROCO, "meterNumber",
-            BillerCode.AQUACO, "customerNumber",
-            BillerCode.TOPUPNET, "mobileNumber"
+            "AQUA", BillerCode.AQUACO
     );
 
     private static final List<String> KNOWN_ACCOUNT_FIELDS = List.of(
             "meterNumber",
             "customerNumber",
-            "mobileNumber"
+            "mobileNumber",
+            "accountNumber"
     );
 
     private static final String DEFAULT_REFUSAL =
@@ -189,22 +184,28 @@ public class PaymentBillerPortAdapter implements BillerPort {
     }
 
     private static BillerCode billerCode(String billerCode) {
-        BillerCode code = BILLER_CODES.get(billerCode);
+        BillerCode code = BILLER_ALIASES.get(
+                billerCode.toUpperCase(Locale.ROOT)
+        );
 
-        if (code == null) {
+        if (code != null) {
+            return code;
+        }
+
+        try {
+            return BillerCode.valueOf(billerCode.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
             throw new UnknownBillerServiceException(
                     "No biller adapter for: " + billerCode
             );
         }
-
-        return code;
     }
 
-    private static String subscriberAccount(
+    private String subscriberAccount(
             BillerCode code,
             Map<String, String> inputFields
     ) {
-        String expected = ACCOUNT_FIELDS.get(code);
+        String expected = registry.getAdapter(code).accountFieldName();
         String value = inputFields.get(expected);
 
         if (isBlank(value)) {

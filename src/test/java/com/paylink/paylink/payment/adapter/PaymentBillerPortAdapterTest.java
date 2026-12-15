@@ -23,6 +23,12 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -148,6 +154,21 @@ class PaymentBillerPortAdapterTest {
                 ))
         );
         assertTrue(electro.inquiredAccounts().isEmpty());
+    }
+
+    @Test
+    void inquire_fallsBackToTheLegacyAccountNumberField() {
+
+        electro.respondToInquiryWith(bill(
+                BillerCode.ELECTROCO, "M-1", "Mona", AMOUNT, true
+        ));
+
+        adapter.inquire(new BillInquiryCommand(
+                ELECTRO,
+                Map.of("accountNumber", "M-1")
+        ));
+
+        assertEquals(List.of("M-1"), electro.inquiredAccounts());
     }
 
     @Test
@@ -307,6 +328,133 @@ class PaymentBillerPortAdapterTest {
                 UnknownBillerServiceException.class,
                 () -> adapter.queryStatus(new BillStatusQuery("NETCO", "PAY-1"))
         );
+    }
+
+    @Test
+    void newBillerCodeWorksWithoutBridgeChangesAndHasAnIsolatedBulkhead()
+            throws Exception {
+        CountDownLatch paymentStarted = new CountDownLatch(1);
+        CountDownLatch releasePayment = new CountDownLatch(1);
+        AtomicBoolean holdPayment = new AtomicBoolean();
+        List<String> inquiredAccounts = new ArrayList<>();
+        List<BillerPaymentRequest> payments = new ArrayList<>();
+        List<String> queriedReferences = new ArrayList<>();
+
+        BillerAdapter newBiller = new BillerAdapter() {
+            @Override
+            public BillerCode supportedBiller() {
+                return BillerCode.NEWCO;
+            }
+
+            @Override
+            public BillInquiryResult inquire(String subscriberAccount) {
+                inquiredAccounts.add(subscriberAccount);
+                return bill(
+                        BillerCode.NEWCO,
+                        subscriberAccount,
+                        "Nova Customer",
+                        AMOUNT,
+                        true
+                );
+            }
+
+            @Override
+            public BillerPaymentResult pay(BillerPaymentRequest request) {
+                payments.add(request);
+                if (holdPayment.get()) {
+                    paymentStarted.countDown();
+                    try {
+                        if (!releasePayment.await(5, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException(
+                                    "Timed out waiting to release payment"
+                            );
+                        }
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException(
+                                "Payment was interrupted",
+                                exception
+                        );
+                    }
+                }
+                return BillerPaymentResult.succeeded("NEW-TX-1");
+            }
+
+            @Override
+            public BillerPaymentResult queryStatus(String paymentReference) {
+                queriedReferences.add(paymentReference);
+                return BillerPaymentResult.succeeded("NEW-TX-1");
+            }
+        };
+        electro.respondToInquiryWith(bill(
+                BillerCode.ELECTROCO, "M-1", "Mona", AMOUNT, true
+        ));
+        PaymentBillerPortAdapter newBillerPort =
+                new PaymentBillerPortAdapter(
+                        new BillerAdapterRegistry(List.of(electro, newBiller)),
+                        1
+                );
+
+        var inquiry = newBillerPort.inquire(new BillInquiryCommand(
+                new BillerKey("newco", "UTILITY"),
+                Map.of("accountNumber", "N-1")
+        ));
+        assertEquals(List.of("N-1"), inquiredAccounts);
+        assertEquals("N-1", inquiry.providerReference());
+
+        var payment = newBillerPort.pay(new BillPaymentCommand(
+                "N-1",
+                new BillerKey("NeWcO", "UTILITY"),
+                AMOUNT,
+                "PAY-NEW-1"
+        ));
+        assertEquals(BillPaymentStatus.SUCCESS, payment.status());
+        assertEquals("N-1", payments.get(0).subscriberAccount());
+
+        assertEquals(
+                BillPaymentStatus.SUCCESS,
+                newBillerPort.queryStatus(
+                        new BillStatusQuery("newco", "PAY-NEW-1")
+                )
+        );
+        assertEquals(List.of("PAY-NEW-1"), queriedReferences);
+
+        holdPayment.set(true);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        Future<?> blockedPayment = executor.submit(() -> newBillerPort.pay(
+                new BillPaymentCommand(
+                        "N-2",
+                        new BillerKey("NEWCO", "UTILITY"),
+                        AMOUNT,
+                        "PAY-NEW-2"
+                )
+        ));
+        try {
+            assertTrue(paymentStarted.await(2, TimeUnit.SECONDS));
+            assertThrows(
+                    BillerUnavailableException.class,
+                    () -> newBillerPort.pay(new BillPaymentCommand(
+                            "N-3",
+                            new BillerKey("NEWCO", "UTILITY"),
+                            AMOUNT,
+                            "PAY-NEW-3"
+                    ))
+            );
+
+            var electroInquiry = newBillerPort.inquire(
+                    new BillInquiryCommand(
+                            ELECTRO,
+                            Map.of("meterNumber", "M-1")
+                    )
+            );
+            assertEquals("Mona", electroInquiry.customerName());
+
+            releasePayment.countDown();
+            blockedPayment.get(2, TimeUnit.SECONDS);
+        } finally {
+            releasePayment.countDown();
+            executor.shutdownNow();
+        }
     }
 
     private static BillInquiryResult bill(

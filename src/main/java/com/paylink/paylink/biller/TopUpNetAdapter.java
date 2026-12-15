@@ -24,6 +24,11 @@ public class TopUpNetAdapter implements BillerAdapter {
   }
 
   @Override
+  public String accountFieldName() {
+    return "mobileNumber";
+  }
+
+  @Override
   public BillInquiryResult inquire(String subscriberAccount) {
     InquiryResponse response =
         restClient.get()
