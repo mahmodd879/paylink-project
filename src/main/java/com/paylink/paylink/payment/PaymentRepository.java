@@ -10,7 +10,9 @@ import org.springframework.data.repository.query.Param;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.Collection;
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
     Optional<Payment> findByCustomerIdAndIdempotencyKey(
@@ -33,4 +35,23 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     );
 
     List<Payment> findByCustomerIdOrderByCreatedAtDesc(UUID customerId);
+    @Query("""
+        select coalesce(sum(p.totalAmount), 0) from Payment p
+        where p.customerId = :customerId
+          and p.createdAt >= :since
+          and p.state in :states
+        """)
+BigDecimal sumTotalSince(
+        @Param("customerId") UUID customerId,
+        @Param("since") LocalDateTime since,
+        @Param("states") Collection<PaymentState> states);
+
+@Query("""
+        select count(p) from Payment p
+        where p.customerId = :customerId
+          and p.createdAt >= :since
+        """)
+long countCreatedSince(
+        @Param("customerId") UUID customerId,
+        @Param("since") LocalDateTime since);
 }
