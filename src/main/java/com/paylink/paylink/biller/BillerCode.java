@@ -4,5 +4,6 @@ public enum BillerCode {
   ELECTROCO,
   AQUACO,
   TOPUPNET,
-  NEWCO
+  NEWCO,
+  FIBERNET
 }

@@ -3,10 +3,10 @@ package com.paylink.paylink.biller;
 import java.util.List;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Conditional;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Condition;
 import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.core.type.AnnotatedTypeMetadata;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
@@ -38,6 +38,11 @@ public class BillerConfiguration {
   public TopUpNetAdapter topUpNetAdapter(BillerProperties props) {
     return new TopUpNetAdapter(
         buildClient(props.topupnetBaseUrl(), props), props.topupnetCallbackUrl());
+  }
+
+  @Bean
+  public FiberNetAdapter fiberNetAdapter(BillerProperties props) {
+    return new FiberNetAdapter(buildClient(props.fibernetBaseUrl(), props));
   }
 
   @Bean
