@@ -10,4 +10,6 @@ public record BillerProperties(
     String topupnetBaseUrl,
     String topupnetCallbackUrl,
     Duration connectTimeout,
-    Duration readTimeout) {}
+    Duration readTimeout,
+    String electrocoApiVersion,
+    String electrocoV2Secret) {}

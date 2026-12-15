@@ -32,6 +32,8 @@ services:
   electroco-mock:
     build: ./mock-billers/electroco-mock
     container_name: paylink-electroco-mock
+    environment:
+      ELECTROCO_V2_SECRET: ${ELECTROCO_V2_SECRET:-electroco-v2-dev-secret}
     ports:
       - "8081:8081"
     healthcheck:
@@ -77,6 +79,7 @@ services:
       BILLER_ELECTROCO_BASE_URL: http://electroco-mock:8081
       BILLER_AQUACO_BASE_URL: http://aquaco-mock:8082
       BILLER_TOPUPNET_BASE_URL: http://topupnet-mock:8083
+      ELECTROCO_V2_SECRET: ${ELECTROCO_V2_SECRET:-electroco-v2-dev-secret}
       PAYLINK_CALLBACK_BASE_URL: http://app:8080
     depends_on:
       db:
