@@ -4,6 +4,10 @@ public interface BillerAdapter {
 
   BillerCode supportedBiller();
 
+  default String accountFieldName() {
+    return "accountNumber";
+  }
+
   BillInquiryResult inquire(String subscriberAccount);
 
   BillerPaymentResult pay(BillerPaymentRequest request);

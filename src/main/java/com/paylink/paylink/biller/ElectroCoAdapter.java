@@ -23,6 +23,11 @@ public class ElectroCoAdapter implements BillerAdapter {
   }
 
   @Override
+  public String accountFieldName() {
+    return "meterNumber";
+  }
+
+  @Override
   public BillInquiryResult inquire(String subscriberAccount) {
     InquiryResponse response =
         restClient.get().uri("/api/v1/bills/{meter}", subscriberAccount).retrieve().body(InquiryResponse.class);

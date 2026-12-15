@@ -21,6 +21,11 @@ public class AquaCoAdapter implements BillerAdapter {
   }
 
   @Override
+  public String accountFieldName() {
+    return "customerNumber";
+  }
+
+  @Override
   public BillInquiryResult inquire(String subscriberAccount) {
     String xml = "<Envelope><Body><GetWaterBillRequest><AccountNo>" + subscriberAccount
         + "</AccountNo></GetWaterBillRequest></Body></Envelope>";

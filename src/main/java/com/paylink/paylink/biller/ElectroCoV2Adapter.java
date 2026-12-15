@@ -35,6 +35,11 @@ public class ElectroCoV2Adapter implements BillerAdapter {
   }
 
   @Override
+  public String accountFieldName() {
+    return "meterNumber";
+  }
+
+  @Override
   public BillInquiryResult inquire(String subscriberAccount) {
     String path = "/api/v2/accounts/" + subscriberAccount + "/bill";
     InquiryResponse response = restClient.get()
