@@ -11,7 +11,9 @@ public record BillerProperties(
     String topupnetCallbackUrl,
     Duration connectTimeout,
     Duration readTimeout,
-    Integer maxConcurrentCalls) {
+    Integer maxConcurrentCalls,
+    String electrocoApiVersion,
+    String electrocoV2Secret) {
 
   public int effectiveMaxConcurrentCalls() {
     return (maxConcurrentCalls == null || maxConcurrentCalls <= 0) ? 250 : maxConcurrentCalls;
