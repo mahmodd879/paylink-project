@@ -14,6 +14,6 @@ public record BillerProperties(
     Integer maxConcurrentCalls) {
 
   public int effectiveMaxConcurrentCalls() {
-    return (maxConcurrentCalls == null || maxConcurrentCalls <= 0) ? 10 : maxConcurrentCalls;
+    return (maxConcurrentCalls == null || maxConcurrentCalls <= 0) ? 250 : maxConcurrentCalls;
   }
 }
