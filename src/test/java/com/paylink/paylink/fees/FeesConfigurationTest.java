@@ -124,4 +124,13 @@ class FeesConfigurationTest {
         assertEquals(new BigDecimal("2.50"), b.fee());
         assertEquals(new BigDecimal("352.50"), b.total());
     }
+        @Test
+    void worksWithoutAnySeededSettings() {
+        FeePort bare = new FeesConfiguration().feePort(
+                new ConfigService(new InMemorySettingStore(), new NoOpAuditService()),
+                Clock.systemUTC());
+
+        assertEquals(new BigDecimal("2.50"),
+                bare.calculateFee(new BillerKey("ELECTRO", "ELECTRICITY"), new BigDecimal("100.00")).fee());
+    }
 }

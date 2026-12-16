@@ -3,14 +3,12 @@ package com.paylink.paylink.settings;
 import com.paylink.paylink.audit.AuditAction;
 import com.paylink.paylink.audit.AuditActorType;
 import com.paylink.paylink.audit.AuditService;
-import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-@Service
 public class ConfigService {
 
     private static final String ENTITY_TYPE = "SYSTEM_SETTING";
@@ -24,19 +22,24 @@ public class ConfigService {
         this.audit = Objects.requireNonNull(audit, "audit must not be null");
     }
 
+    public Optional<String> findString(String key) {
+        requireKey(key);
+        return store.find(key);
+    }
+
+    public String getString(String key) {
+        return findString(key)
+                .orElseThrow(() -> new IllegalArgumentException("Setting not found: " + key));
+    }
+
     public BigDecimal getDecimal(String key) {
         return parseDecimal(key, getString(key));
     }
 
-    public String getString(String key) {
-        requireKey(key);
-        return store.find(key)
-                .orElseThrow(() -> new IllegalArgumentException("Setting not found: " + key));
-    }
-
-    public Optional<String> findString(String key) {
-        requireKey(key);
-        return store.find(key);
+    public BigDecimal getDecimal(String key, BigDecimal defaultValue) {
+        return findString(key)
+                .map(raw -> parseDecimal(key, raw))
+                .orElse(defaultValue);
     }
 
     public void updateDecimal(String actorId, String key, BigDecimal value) {

@@ -3,10 +3,14 @@ package com.paylink.paylink.settings;
 import com.paylink.paylink.audit.AuditAction;
 import com.paylink.paylink.audit.AuditActorType;
 import com.paylink.paylink.audit.AuditService;
+import com.paylink.paylink.fees.FeesConfiguration;
+import com.paylink.paylink.payment.port.BillerKey;
+import com.paylink.paylink.payment.port.FeePort;
 import com.paylink.paylink.wallet.LedgerEntry;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -111,4 +115,16 @@ class ConfigServiceTest {
                                    String entityType, String entityId, String reason,
                                    Map<String, Object> d) { }
     }
+
+    @Test
+void getDecimalWithDefaultReturnsDefaultWhenSettingIsMissing() {
+    assertEquals(new BigDecimal("5"), config.getDecimal("fraud.single.min", new BigDecimal("5")));
+}
+
+@Test
+void getDecimalWithDefaultPrefersTheStoredValue() {
+    store.save("fraud.single.min", "10");
+
+    assertEquals(new BigDecimal("10"), config.getDecimal("fraud.single.min", new BigDecimal("5")));
+}
 }

@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -37,13 +38,19 @@ public class FraudConfiguration {
                                ConfigService config,
                                PaymentHistoryPort history,
                                Clock clock) {
-        return fraudPort(
+        return build(
                 accounts::isBlocked,
                 accounts::getVerificationLevel,
                 history,
                 temporaryBlocker(),
                 clock,
-                config);
+                config.getDecimal("fraud.single.min", new BigDecimal("5")),
+                config.getDecimal("fraud.single.max", new BigDecimal("10000")),
+                config.getDecimal("fraud.daily-limit.basic", new BigDecimal("5000")),
+                config.getDecimal("fraud.daily-limit.verified", new BigDecimal("30000")),
+                config.getDecimal("fraud.velocity.max-payments", new BigDecimal("5")).intValue(),
+                config.getDecimal("fraud.velocity.window-seconds", new BigDecimal("60")).intValue(),
+                config.getDecimal("fraud.velocity.block-minutes", new BigDecimal("10")).intValue());
     }
 
     // Used by tests with the default limits (no database needed).
@@ -53,25 +60,9 @@ public class FraudConfiguration {
                         BiConsumer<UUID, Instant> blocker,
                         Clock clock) {
         return build(isBlocked, levelOf, history, blocker, clock,
-                new java.math.BigDecimal("5"), new java.math.BigDecimal("10000"),
-                new java.math.BigDecimal("5000"), new java.math.BigDecimal("30000"),
+                new BigDecimal("5"), new BigDecimal("10000"),
+                new BigDecimal("5000"), new BigDecimal("30000"),
                 5, 60, 10);
-    }
-
-    private FraudPort fraudPort(Predicate<UUID> isBlocked,
-                                Function<UUID, VerificationLevel> levelOf,
-                                PaymentHistoryPort history,
-                                BiConsumer<UUID, Instant> blocker,
-                                Clock clock,
-                                ConfigService config) {
-        return build(isBlocked, levelOf, history, blocker, clock,
-                config.getDecimal("fraud.single.min"),
-                config.getDecimal("fraud.single.max"),
-                config.getDecimal("fraud.daily-limit.basic"),
-                config.getDecimal("fraud.daily-limit.verified"),
-                config.getDecimal("fraud.velocity.max-payments").intValue(),
-                config.getDecimal("fraud.velocity.window-seconds").intValue(),
-                config.getDecimal("fraud.velocity.block-minutes").intValue());
     }
 
     private FraudPort build(Predicate<UUID> isBlocked,
@@ -79,8 +70,8 @@ public class FraudConfiguration {
                             PaymentHistoryPort history,
                             BiConsumer<UUID, Instant> blocker,
                             Clock clock,
-                            java.math.BigDecimal min, java.math.BigDecimal max,
-                            java.math.BigDecimal basic, java.math.BigDecimal verified,
+                            BigDecimal min, BigDecimal max,
+                            BigDecimal basic, BigDecimal verified,
                             int maxPayments, int windowSeconds, int blockMinutes) {
         return new FraudService(List.of(
                 new BlockedAccountRule(isBlocked),
