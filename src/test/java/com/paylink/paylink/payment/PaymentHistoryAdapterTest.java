@@ -1,7 +1,15 @@
 package com.paylink.paylink.payment;
 
+import com.paylink.paylink.account.AccountHolder;
+import com.paylink.paylink.account.AccountHolderRepository;
+import com.paylink.paylink.account.HolderType;
 import com.paylink.paylink.payment.inquiry.BillAmounts;
+import com.paylink.paylink.payment.inquiry.BillInquiry;
+import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
+import com.paylink.paylink.wallet.Wallet;
+import com.paylink.paylink.wallet.WalletRepository;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -12,6 +20,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,11 +35,43 @@ class PaymentHistoryAdapterTest {
     @Autowired
     private PaymentRepository payments;
 
+    @Autowired
+    private AccountHolderRepository accountHolders;
+
+    @Autowired
+    private WalletRepository wallets;
+
+    @Autowired
+    private BillInquiryRepository inquiries;
+
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final UUID customer = UUID.randomUUID();
+    private UUID walletId;
+
+    @BeforeEach
+    void setUp() {
+        AccountHolder holder = accountHolders.saveAndFlush(
+                new AccountHolder(UUID.randomUUID(), HolderType.CUSTOMER, "Test Customer", "01000000000"));
+        walletId = wallets.saveAndFlush(new Wallet(UUID.randomUUID(), holder.getAccountHolderId(), "EGP"))
+                .getWalletId();
+    }
 
     private PaymentHistoryAdapter adapter() {
         return new PaymentHistoryAdapter(payments, clock);
+    }
+
+    private UUID inquiryId(UUID customerId, BigDecimal total) {
+        BillInquiry inquiry = new BillInquiry(
+                UUID.randomUUID(),
+                customerId,
+                UUID.randomUUID(),
+                "ELECTROCO",
+                Map.of("meter", "123"),
+                new BillAmounts(total, BigDecimal.ZERO, total),
+                "PR-" + UUID.randomUUID(),
+                NOW_LOCAL.minusMinutes(1),
+                NOW_LOCAL.plusMinutes(5));
+        return inquiries.saveAndFlush(inquiry).getInquiryId();
     }
 
     private Payment payment(UUID customerId, String total, LocalDateTime createdAt) {
@@ -38,8 +79,8 @@ class PaymentHistoryAdapterTest {
         return payments.saveAndFlush(new Payment(
                 UUID.randomUUID(), "PAY-" + UUID.randomUUID(),
                 UUID.randomUUID().toString(), "hash",
-                customerId, UUID.randomUUID(), null,
-                UUID.randomUUID(), UUID.randomUUID(),
+                customerId, walletId, null,
+                UUID.randomUUID(), inquiryId(customerId, t),
                 new BillAmounts(t, BigDecimal.ZERO, t), createdAt));
     }
 
