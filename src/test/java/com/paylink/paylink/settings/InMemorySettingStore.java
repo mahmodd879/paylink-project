@@ -4,7 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 
-class InMemorySettingStore implements SettingStore {
+public class InMemorySettingStore implements SettingStore {
 
     private final Map<String, String> data = new HashMap<>();
 
