@@ -5,6 +5,9 @@ import com.paylink.paylink.settings.ConfigService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.Map;
 
 @Configuration
@@ -17,9 +20,16 @@ public class FeesConfiguration {
     static final String TIERED_LOW = "fee.tiered.low";
     static final String TIERED_HIGH = "fee.tiered.high";
     static final String COMMISSION_RATE = "fee.commission.rate";
+    static final String PROMOTION_BILLER = "fee.promotion.biller";
+    static final String PROMOTION_START = "fee.promotion.start";
+    static final String PROMOTION_END = "fee.promotion.end";
 
     @Bean
     public FeePort feePort(ConfigService config) {
+        return feePort(config, Clock.systemDefaultZone());
+    }
+
+    public FeePort feePort(ConfigService config, Clock clock) {
         FeeStrategy fixed = new FixedFeeStrategy(config.getDecimal(FIXED_AMOUNT));
         FeeStrategy mobile = new PercentageFeeStrategy(
                 config.getDecimal(PERCENTAGE_RATE),
@@ -29,13 +39,31 @@ public class FeesConfiguration {
                 config.getDecimal(TIERED_LOW),
                 config.getDecimal(TIERED_HIGH));
 
-        return new FeeService(
-                Map.of(
-                        "ELECTROCO", fixed,
-                        "AQUACO", fixed,
-                        "TOPUPNET", mobile,
-                        "NETCO", internet,
-                        "FIBERNET", internet),
-                config.getDecimal(COMMISSION_RATE));
+        Map<String, FeeStrategy> strategies = new HashMap<>();
+        strategies.put("ELECTROCO", fixed);
+        strategies.put("AQUACO", fixed);
+        strategies.put("TOPUPNET", mobile);
+        strategies.put("NETCO", internet);
+        strategies.put("FIBERNET", internet);
+
+        applyPromotion(strategies, config, clock);
+
+        return new FeeService(strategies, config.getDecimal(COMMISSION_RATE));
+    }
+
+    private void applyPromotion(Map<String, FeeStrategy> strategies, ConfigService config, Clock clock) {
+        String biller = config.findString(PROMOTION_BILLER).orElse("").trim().toUpperCase();
+        if (biller.isEmpty()) {
+            return;
+        }
+
+        FeeStrategy current = strategies.get(biller);
+        if (current == null) {
+            return;
+        }
+
+        LocalDate start = LocalDate.parse(config.getString(PROMOTION_START).trim());
+        LocalDate end = LocalDate.parse(config.getString(PROMOTION_END).trim());
+        strategies.put(biller, new PromotionFeeStrategy(current, start, end, clock));
     }
 }
