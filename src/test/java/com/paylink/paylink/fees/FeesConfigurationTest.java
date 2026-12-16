@@ -13,6 +13,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -41,6 +44,14 @@ class FeesConfigurationTest {
 
     @BeforeEach
     void setUp() {
+        feePort = feePort();
+    }
+
+    private FeePort feePort() {
+        return feePort(Clock.fixed(Instant.parse("2026-12-15T12:00:00Z"), ZoneOffset.UTC));
+    }
+
+    private FeePort feePort(Clock clock) {
         store.save("fee.fixed.amount", "2.50");
         store.save("fee.percentage.rate", "0.015");
         store.save("fee.percentage.min", "1.00");
@@ -48,8 +59,10 @@ class FeesConfigurationTest {
         store.save("fee.tiered.low", "2.00");
         store.save("fee.tiered.high", "4.00");
         store.save("fee.commission.rate", "0.40");
-
-        feePort = new FeesConfiguration().feePort(config);
+        store.save("fee.promotion.biller", "ELECTROCO");
+        store.save("fee.promotion.start", "2026-12-10");
+        store.save("fee.promotion.end", "2026-12-20");
+        return new FeesConfiguration().feePort(config, clock);
     }
 
     @Test
@@ -89,5 +102,26 @@ class FeesConfigurationTest {
         FeeBreakdown b = new FeeBreakdown(new BigDecimal("2.50"), new BigDecimal("352.50"));
 
         assertEquals(new BigDecimal("1.00"), feePort.commission(b));
+    }
+
+    @Test
+    void promotedBillerHasZeroFeeDuringPromotionWindow() {
+        FeePort duringPromo = feePort(Clock.fixed(Instant.parse("2026-12-15T12:00:00Z"), ZoneOffset.UTC));
+
+        FeeBreakdown b = duringPromo.calculateFee(new BillerKey("ELECTROCO", "ELECTRICITY"), new BigDecimal("350.00"));
+
+        assertEquals(new BigDecimal("0.00"), b.fee());
+        assertEquals(new BigDecimal("350.00"), b.total());
+        assertEquals(new BigDecimal("0.00"), duringPromo.commission(b));
+    }
+
+    @Test
+    void promotedBillerUsesNormalFeeOutsidePromotionWindow() {
+        FeePort outsidePromo = feePort(Clock.fixed(Instant.parse("2026-12-21T12:00:00Z"), ZoneOffset.UTC));
+
+        FeeBreakdown b = outsidePromo.calculateFee(new BillerKey("ELECTROCO", "ELECTRICITY"), new BigDecimal("350.00"));
+
+        assertEquals(new BigDecimal("2.50"), b.fee());
+        assertEquals(new BigDecimal("352.50"), b.total());
     }
 }
