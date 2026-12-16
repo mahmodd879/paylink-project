@@ -3,12 +3,14 @@ package com.paylink.paylink.settings;
 import com.paylink.paylink.audit.AuditAction;
 import com.paylink.paylink.audit.AuditActorType;
 import com.paylink.paylink.audit.AuditService;
+import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
+@Service
 public class ConfigService {
 
     private static final String ENTITY_TYPE = "SYSTEM_SETTING";

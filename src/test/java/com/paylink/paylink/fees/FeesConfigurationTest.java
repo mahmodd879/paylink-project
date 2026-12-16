@@ -48,7 +48,7 @@ class FeesConfigurationTest {
     }
 
     private FeePort feePort() {
-        return feePort(Clock.fixed(Instant.parse("2026-12-15T12:00:00Z"), ZoneOffset.UTC));
+        return feePort(Clock.fixed(Instant.parse("2026-12-21T12:00:00Z"), ZoneOffset.UTC));
     }
 
     private FeePort feePort(Clock clock) {
