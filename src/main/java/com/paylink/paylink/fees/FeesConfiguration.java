@@ -2,15 +2,12 @@ package com.paylink.paylink.fees;
 
 import com.paylink.paylink.payment.port.FeePort;
 import com.paylink.paylink.settings.ConfigService;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
 
-@Configuration
 public class FeesConfiguration {
 
     static final String FIXED_AMOUNT = "fee.fixed.amount";
@@ -24,7 +21,6 @@ public class FeesConfiguration {
     static final String PROMOTION_START = "fee.promotion.start";
     static final String PROMOTION_END = "fee.promotion.end";
 
-    @Bean
     public FeePort feePort(ConfigService config) {
         return feePort(config, Clock.systemDefaultZone());
     }
