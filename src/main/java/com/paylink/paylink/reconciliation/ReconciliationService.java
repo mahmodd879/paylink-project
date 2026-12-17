@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.Reader;
 @Service
 public class ReconciliationService {
 
@@ -101,4 +102,21 @@ public class ReconciliationService {
 
         return repository.save(report);
     }
+    @Transactional
+public ReconciliationReport reconcileCsvAndSave(
+        String billerCode,
+        LocalDate settlementDate,
+        Reader reader
+) {
+    Objects.requireNonNull(reader, "reader");
+
+    List<SettlementRecord> settlements =
+            new SettlementCsvParser().parse(reader, billerCode);
+
+    return reconcileAndSave(
+            billerCode,
+            settlementDate,
+            settlements
+    );
+}
 }

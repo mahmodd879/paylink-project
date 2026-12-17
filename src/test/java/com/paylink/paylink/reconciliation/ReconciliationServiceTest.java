@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.paylink.paylink.payment.port.PaymentReconciliationPort;
 import com.paylink.paylink.payment.port.PaymentReconciliationPort
         .PaymentReconciliationView;
+
+import java.io.StringReader;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -13,9 +15,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
-
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
@@ -31,6 +34,8 @@ import java.time.LocalDateTime;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import java.time.LocalDate;
+
+
 
 class ReconciliationServiceTest {
 
@@ -218,5 +223,31 @@ void reconcileAndSavePersistsFailedPaymentDiscrepancy() {
 
     verify(reportRepository).save(saved);
 }
+@Test
+void malformedCsvDoesNotSavePartialReport() {
+    PaymentReconciliationPort paymentPort =
+            mock(PaymentReconciliationPort.class);
+    ReconciliationReportRepository reportRepository =
+            mock(ReconciliationReportRepository.class);
 
+    ReconciliationService service = new ReconciliationService(
+            paymentPort,
+            reportRepository
+    );
+
+    String csv = "payment_reference,bill_amount\n"
+            + "PAY-VALID-001,100.00\n"
+            + "PAY-BAD-002,not-a-number\n";
+
+    assertThrows(
+            SettlementCsvParser.SettlementFileParsingException.class,
+            () -> service.reconcileCsvAndSave(
+                    "ELEC-01",
+                    LocalDate.of(2026, 12, 16),
+                    new StringReader(csv)
+            )
+    );
+
+    verifyNoInteractions(paymentPort, reportRepository);
+}
 }
