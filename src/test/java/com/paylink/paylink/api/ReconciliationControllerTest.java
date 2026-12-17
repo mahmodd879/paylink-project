@@ -25,6 +25,12 @@ import java.util.UUID;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
+import java.io.IOException;
+import org.springframework.web.multipart.MultipartFile;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.verifyNoInteractions;
 class ReconciliationControllerTest {
 
     private static final String BILLER_CODE = "ELEC-01";
@@ -128,4 +134,30 @@ void findReportById_unknownId_shouldReturn404() throws Exception {
             .andExpect(jsonPath("$.message")
                     .value("Reconciliation report not found: " + reportId));
 }
+    @Test
+    void unreadableFile_shouldReturnParsingErrorAndNotCallService()
+            throws Exception {
+        MultipartFile file = mock(MultipartFile.class);
+        when(file.getInputStream()).thenThrow(
+                new IOException("disk read failed")
+        );
+
+        ReconciliationController controller =
+                new ReconciliationController(service);
+
+        SettlementFileParsingException exception = assertThrows(
+                SettlementFileParsingException.class,
+                () -> controller.reconcile(
+                        "ELEC-01",
+                        LocalDate.of(2026, 12, 16),
+                        file
+                )
+        );
+
+        assertEquals(
+                "Could not read settlement file: disk read failed",
+                exception.getMessage()
+        );
+        verifyNoInteractions(service);
+    }
 }
