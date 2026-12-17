@@ -10,7 +10,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-
+import java.util.List;
 
 class ReconciliationMatcherTest {
 
@@ -106,5 +106,34 @@ void completedPaymentWithSameAmountIsMatched() {
     );
     assertFalse(item.requiresManualReview());
 }
+@Test
+void paylinkPaymentWithoutSettlementRecordRequiresManualReview() {
+    UUID paymentId = UUID.fromString(
+            "00000000-0000-0000-0000-000000000005"
+    );
 
+    PaymentReconciliationView payment =
+            new PaymentReconciliationView(
+                    paymentId,
+                    "PAY-005",
+                    "ELEC-01",
+                    new BigDecimal("100.00"),
+                    "COMPLETED"
+            );
+
+    List<ReconciliationItem> items =
+            new ReconciliationMatcher().matchAll(
+                    List.of(),
+                    List.of(payment)
+            );
+
+    assertEquals(1, items.size());
+    assertEquals(paymentId, items.get(0).paymentId());
+    assertEquals("PAY-005", items.get(0).paymentReference());
+    assertEquals(
+            ReconciliationDifferenceType.MISSING_AT_BILLER,
+            items.get(0).differenceType()
+    );
+    assertTrue(items.get(0).requiresManualReview());
+}
 }
