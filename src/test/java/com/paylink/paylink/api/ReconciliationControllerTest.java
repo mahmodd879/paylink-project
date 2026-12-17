@@ -31,6 +31,11 @@ import org.springframework.web.multipart.MultipartFile;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verifyNoInteractions;
+
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+
+import static org.mockito.ArgumentMatchers.eq;
 class ReconciliationControllerTest {
 
     private static final String BILLER_CODE = "ELEC-01";
@@ -159,5 +164,49 @@ void findReportById_unknownId_shouldReturn404() throws Exception {
                 exception.getMessage()
         );
         verifyNoInteractions(service);
+    }
+    @Test
+    void uploadValidFile_shouldReturnCreatedReport() throws Exception {
+        LocalDate settlementDate = LocalDate.parse(SETTLEMENT_DATE);
+        UUID reportId = UUID.fromString(
+                "00000000-0000-0000-0000-000000000140"
+        );
+
+        ReconciliationReport report = new ReconciliationReport(
+                reportId,
+                BILLER_CODE,
+                settlementDate,
+                "GENERATED",
+                LocalDateTime.of(2026, 12, 16, 12, 0)
+        );
+
+        when(service.reconcileCsvAndSave(
+                eq(BILLER_CODE),
+                eq(settlementDate),
+                any(Reader.class)
+        )).thenReturn(report);
+
+        byte[] content = (
+                "payment_reference,bill_amount\n"
+                        + "PAY-1,100.00\n"
+        ).getBytes(StandardCharsets.UTF_8);
+
+        mvc.perform(multipart("/api/v1/reconciliation")
+                        .file("file", content)
+                        .param("billerCode", BILLER_CODE)
+                        .param("settlementDate", SETTLEMENT_DATE)
+                        .contentType(MediaType.MULTIPART_FORM_DATA))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(reportId.toString()))
+                .andExpect(jsonPath("$.billerCode").value(BILLER_CODE))
+                .andExpect(jsonPath("$.settlementDate")
+                        .value(SETTLEMENT_DATE))
+                .andExpect(jsonPath("$.items.length()").value(0));
+
+        verify(service).reconcileCsvAndSave(
+                eq(BILLER_CODE),
+                eq(settlementDate),
+                any(Reader.class)
+        );
     }
 }
