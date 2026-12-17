@@ -1,21 +1,19 @@
 package com.paylink.paylink.reconciliation;
 
 import com.paylink.paylink.payment.port.PaymentReconciliationPort;
+import java.io.Reader;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.io.Reader;
-
-import java.util.HashSet;
-import java.util.Set;
 
 @Service
 public class ReconciliationService {
@@ -95,43 +93,43 @@ public class ReconciliationService {
                 LocalDateTime.now()
         );
 
-       List<ReconciliationItem> items =
-        new ArrayList<>(reconcile(settlements));
+        List<ReconciliationItem> items =
+                new ArrayList<>(reconcile(settlements));
 
-Set<String> settlementReferences = new HashSet<>();
-for (SettlementRecord settlement : settlements) {
-    settlementReferences.add(settlement.paymentReference());
-}
+        Set<String> settlementReferences = new HashSet<>();
+        for (SettlementRecord settlement : settlements) {
+            settlementReferences.add(settlement.paymentReference());
+        }
 
-List<PaymentReconciliationPort.PaymentReconciliationView> candidates =
-        Objects.requireNonNull(
-                paymentPort.findSettlementCandidates(
-                        billerCode,
-                        settlementDate
-                ),
-                "settlementCandidates"
-        );
+        List<PaymentReconciliationPort.PaymentReconciliationView> candidates =
+                Objects.requireNonNull(
+                        paymentPort.findSettlementCandidates(
+                                billerCode,
+                                settlementDate
+                        ),
+                        "settlementCandidates"
+                );
 
-for (PaymentReconciliationPort.PaymentReconciliationView candidate
-        : candidates) {
-    Objects.requireNonNull(candidate, "settlementCandidate");
+        for (PaymentReconciliationPort.PaymentReconciliationView candidate
+                : candidates) {
+            Objects.requireNonNull(candidate, "settlementCandidate");
 
-    if (billerCode.equals(candidate.billerCode())
-            && !settlementReferences.contains(
-                    candidate.paymentReference()
-            )) {
-        items.add(new ReconciliationItem(
-                candidate.paymentId(),
-                candidate.paymentReference(),
-                ReconciliationDifferenceType.MISSING_AT_BILLER,
-                true
-        ));
-    }
-}
+            if (billerCode.equals(candidate.billerCode())
+                    && !settlementReferences.contains(
+                            candidate.paymentReference()
+                    )) {
+                items.add(new ReconciliationItem(
+                        candidate.paymentId(),
+                        candidate.paymentReference(),
+                        ReconciliationDifferenceType.MISSING_AT_BILLER,
+                        true
+                ));
+            }
+        }
 
-for (ReconciliationItem item : items) {
-    report.addItem(item);
-}
+        for (ReconciliationItem item : items) {
+            report.addItem(item);
+        }
 
         ReconciliationReportRepository repository =
                 reportRepository.orElseThrow(() -> new IllegalStateException(
@@ -140,21 +138,42 @@ for (ReconciliationItem item : items) {
 
         return repository.save(report);
     }
+
+    @Transactional(readOnly = true)
+    public ReconciliationReport findReportById(UUID reportId) {
+        Objects.requireNonNull(reportId, "reportId");
+
+        ReconciliationReportRepository repository =
+                reportRepository.orElseThrow(() -> new IllegalStateException(
+                        "Report repository is required to retrieve a report"
+                ));
+
+        ReconciliationReport report = repository.findById(reportId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Reconciliation report not found: " + reportId
+                ));
+
+        // Initialize the lazy items while the transaction is open.
+        report.items();
+
+        return report;
+    }
+
     @Transactional
-public ReconciliationReport reconcileCsvAndSave(
-        String billerCode,
-        LocalDate settlementDate,
-        Reader reader
-) {
-    Objects.requireNonNull(reader, "reader");
+    public ReconciliationReport reconcileCsvAndSave(
+            String billerCode,
+            LocalDate settlementDate,
+            Reader reader
+    ) {
+        Objects.requireNonNull(reader, "reader");
 
-    List<SettlementRecord> settlements =
-            new SettlementCsvParser().parse(reader, billerCode);
+        List<SettlementRecord> settlements =
+                new SettlementCsvParser().parse(reader, billerCode);
 
-    return reconcileAndSave(
-            billerCode,
-            settlementDate,
-            settlements
-    );
-}
+        return reconcileAndSave(
+                billerCode,
+                settlementDate,
+                settlements
+        );
+    }
 }
