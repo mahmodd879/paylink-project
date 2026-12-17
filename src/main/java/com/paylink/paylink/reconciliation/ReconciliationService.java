@@ -13,6 +13,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.Reader;
+
+import java.util.HashSet;
+import java.util.Set;
+
 @Service
 public class ReconciliationService {
 
@@ -91,9 +95,43 @@ public class ReconciliationService {
                 LocalDateTime.now()
         );
 
-        for (ReconciliationItem item : reconcile(settlements)) {
-            report.addItem(item);
-        }
+       List<ReconciliationItem> items =
+        new ArrayList<>(reconcile(settlements));
+
+Set<String> settlementReferences = new HashSet<>();
+for (SettlementRecord settlement : settlements) {
+    settlementReferences.add(settlement.paymentReference());
+}
+
+List<PaymentReconciliationPort.PaymentReconciliationView> candidates =
+        Objects.requireNonNull(
+                paymentPort.findSettlementCandidates(
+                        billerCode,
+                        settlementDate
+                ),
+                "settlementCandidates"
+        );
+
+for (PaymentReconciliationPort.PaymentReconciliationView candidate
+        : candidates) {
+    Objects.requireNonNull(candidate, "settlementCandidate");
+
+    if (billerCode.equals(candidate.billerCode())
+            && !settlementReferences.contains(
+                    candidate.paymentReference()
+            )) {
+        items.add(new ReconciliationItem(
+                candidate.paymentId(),
+                candidate.paymentReference(),
+                ReconciliationDifferenceType.MISSING_AT_BILLER,
+                true
+        ));
+    }
+}
+
+for (ReconciliationItem item : items) {
+    report.addItem(item);
+}
 
         ReconciliationReportRepository repository =
                 reportRepository.orElseThrow(() -> new IllegalStateException(

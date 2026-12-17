@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.paylink.paylink.payment.port.PaymentReconciliationPort;
 import com.paylink.paylink.payment.port.PaymentReconciliationPort
         .PaymentReconciliationView;
+        import com.paylink.paylink.payment.port.WalletPort;
 
 import java.io.StringReader;
 import java.math.BigDecimal;
@@ -13,6 +14,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import java.time.LocalDate;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -35,8 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import java.time.LocalDate;
 
-
-
+import static org.assertj.core.api.Assertions.assertThat;
 class ReconciliationServiceTest {
 
     @Test
@@ -52,8 +54,8 @@ class ReconciliationServiceTest {
                         "FAILED"
                 );
 
-        PaymentReconciliationPort paymentPort = reference ->
-                Optional.of(payment);
+        PaymentReconciliationPort paymentPort =
+        paymentPortReturning(Optional.of(payment));
 
         SettlementRecord settlement = new SettlementRecord(
                 "PAY-FAILED-001",
@@ -74,8 +76,8 @@ class ReconciliationServiceTest {
     }
     @Test
 void settlementRecordWithoutPaylinkPaymentIsMarkedMissingAtPaylink() {
-    PaymentReconciliationPort paymentPort = reference ->
-            Optional.empty();
+    PaymentReconciliationPort paymentPort =
+        paymentPortReturning(Optional.empty());
 
     SettlementRecord settlement = new SettlementRecord(
             "PAY-MISSING-001",
@@ -188,9 +190,22 @@ void reconcileAndSavePersistsFailedPaymentDiscrepancy() {
                     "FAILED"
             );
 
-    PaymentReconciliationPort paymentPort = reference ->
-            Optional.of(payment);
+    PaymentReconciliationPort paymentPort = new PaymentReconciliationPort() {
+    @Override
+    public Optional<PaymentReconciliationView> findByPaymentReference(
+            String reference
+    ) {
+        return Optional.of(payment);
+    }
 
+    @Override
+    public List<PaymentReconciliationView> findSettlementCandidates(
+            String billerCode,
+            LocalDate settlementDate
+    ) {
+        return List.of(payment);
+    }
+};
     ReconciliationReportRepository reportRepository =
             mock(ReconciliationReportRepository.class);
 
@@ -249,5 +264,103 @@ void malformedCsvDoesNotSavePartialReport() {
     );
 
     verifyNoInteractions(paymentPort, reportRepository);
+}
+@Test
+void reportIncludesPayLinkPaymentMissingFromSettlementFile() {
+    String billerCode = "ELEC-01";
+    LocalDate settlementDate = LocalDate.of(2026, 6, 1);
+    BigDecimal amount = new BigDecimal("352.50");
+
+    PaymentReconciliationView failed = new PaymentReconciliationView(
+            UUID.fromString("00000000-0000-0000-0000-000000000901"),
+            "PAY-FAILED-901",
+            billerCode,
+            amount,
+            "FAILED"
+    );
+
+    PaymentReconciliationView missing = new PaymentReconciliationView(
+            UUID.fromString("00000000-0000-0000-0000-000000000902"),
+            "PAY-MISSING-902",
+            billerCode,
+            amount,
+            "COMPLETED"
+    );
+
+    PaymentReconciliationPort paymentPort = new PaymentReconciliationPort() {
+        @Override
+        public Optional<PaymentReconciliationView> findByPaymentReference(
+                String paymentReference
+        ) {
+            if (failed.paymentReference().equals(paymentReference)) {
+                return Optional.of(failed);
+            }
+            return Optional.empty();
+        }
+
+        @Override
+        public List<PaymentReconciliationView> findSettlementCandidates(
+                String requestedBillerCode,
+                LocalDate requestedSettlementDate
+        ) {
+            assertEquals(billerCode, requestedBillerCode);
+            assertEquals(settlementDate, requestedSettlementDate);
+            return List.of(failed, missing);
+        }
+    };
+
+    ReconciliationReportRepository reportRepository =
+            mock(ReconciliationReportRepository.class);
+
+    when(reportRepository.save(any(ReconciliationReport.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
+    ReconciliationReport report =
+            new ReconciliationService(paymentPort, reportRepository)
+                    .reconcileAndSave(
+                            billerCode,
+                            settlementDate,
+                            List.of(new SettlementRecord(
+                                    failed.paymentReference(),
+                                    billerCode,
+                                    amount
+                            ))
+                    );
+
+    List<ReconciliationItem> items = report.items();
+
+    assertEquals(2, items.size());
+
+    assertTrue(items.stream().anyMatch(item ->
+            failed.paymentId().equals(item.paymentId())
+                    && item.differenceType()
+                    == ReconciliationDifferenceType.STATUS_MISMATCH
+    ));
+
+    assertTrue(items.stream().anyMatch(item ->
+            missing.paymentId().equals(item.paymentId())
+                    && item.differenceType()
+                    == ReconciliationDifferenceType.MISSING_AT_BILLER
+    ));
+}
+private PaymentReconciliationPort paymentPortReturning(
+        Optional<PaymentReconciliationView> result
+) {
+    return new PaymentReconciliationPort() {
+        @Override
+        public Optional<PaymentReconciliationView> findByPaymentReference(
+                String paymentReference
+        ) {
+            return result;
+        }
+
+        @Override
+        public List<PaymentReconciliationView> findSettlementCandidates(
+                String billerCode,
+                LocalDate settlementDate
+        ) {
+            return List.of();
+        }
+    };
 }
 }

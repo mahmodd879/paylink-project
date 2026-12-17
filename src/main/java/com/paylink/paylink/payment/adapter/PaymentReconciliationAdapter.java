@@ -11,6 +11,9 @@ import org.springframework.stereotype.Component;
 import java.util.Objects;
 import java.util.Optional;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
 @Component
 public class PaymentReconciliationAdapter
         implements PaymentReconciliationPort {
@@ -45,6 +48,39 @@ public class PaymentReconciliationAdapter
         return paymentRepository.findByReference(paymentReference)
                 .map(this::toView);
     }
+
+    @Override
+public List<PaymentReconciliationView> findSettlementCandidates(
+        String billerCode,
+        LocalDate settlementDate
+) {
+    if (billerCode == null || billerCode.isBlank()) {
+        throw new IllegalArgumentException(
+                "Biller code cannot be blank"
+        );
+    }
+
+    Objects.requireNonNull(settlementDate, "settlementDate");
+
+    LocalDateTime startInclusive = settlementDate.atStartOfDay();
+    LocalDateTime endExclusive =
+            settlementDate.plusDays(1).atStartOfDay();
+
+    return paymentRepository.findReconciliationCandidates(
+                    billerCode,
+                    startInclusive,
+                    endExclusive
+            )
+            .stream()
+            .map(candidate -> new PaymentReconciliationView(
+                    candidate.paymentId(),
+                    candidate.paymentReference(),
+                    candidate.billerCode(),
+                    candidate.billAmount(),
+                    candidate.paymentStatus().name()
+            ))
+            .toList();
+}
 
     private PaymentReconciliationView toView(Payment payment) {
         BillInquiry inquiry = inquiryRepository.findById(

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import java.time.LocalDateTime;
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
 
     Optional<Payment> findByCustomerIdAndIdempotencyKey(
@@ -21,6 +22,26 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     List<Payment> findByState(PaymentState state);
 
     Optional<Payment> findByReference(String reference);
+    @Query("""
+        select new com.paylink.paylink.payment.PaymentReconciliationCandidate(
+            p.paymentId,
+            p.reference,
+            inquiry.billerCode,
+            p.billAmount,
+            p.state
+        )
+        from Payment p, BillInquiry inquiry
+        where p.billInquiryId = inquiry.inquiryId
+          and inquiry.billerCode = :billerCode
+          and p.state = com.paylink.paylink.payment.PaymentState.COMPLETED
+          and p.createdAt >= :startInclusive
+          and p.createdAt < :endExclusive
+        """)
+List<PaymentReconciliationCandidate> findReconciliationCandidates(
+        @Param("billerCode") String billerCode,
+        @Param("startInclusive") LocalDateTime startInclusive,
+        @Param("endExclusive") LocalDateTime endExclusive
+);
 
     /**
      * Locks the row while a callback is applied, so two deliveries of the same
