@@ -164,4 +164,5 @@ void reconcilingFailedPaymentDoesNotChangePaymentState() {
     verify(inquiryRepository).findById(inquiryId);
     verifyNoMoreInteractions(paymentRepository, inquiryRepository);
 }
+
 }
