@@ -28,6 +28,10 @@ import com.paylink.paylink.payment.inquiry.BillInquiry;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
 import java.time.LocalDateTime;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import java.time.LocalDate;
+
 class ReconciliationServiceTest {
 
     @Test
@@ -163,6 +167,56 @@ void reconcilingFailedPaymentDoesNotChangePaymentState() {
     verify(paymentRepository).findByReference(reference);
     verify(inquiryRepository).findById(inquiryId);
     verifyNoMoreInteractions(paymentRepository, inquiryRepository);
+}
+@Test
+void reconcileAndSavePersistsFailedPaymentDiscrepancy() {
+    UUID paymentId = UUID.fromString(
+            "00000000-0000-0000-0000-000000000801"
+    );
+
+    PaymentReconciliationView payment =
+            new PaymentReconciliationView(
+                    paymentId,
+                    "PAY-FAILED-801",
+                    "ELEC-01",
+                    new BigDecimal("352.50"),
+                    "FAILED"
+            );
+
+    PaymentReconciliationPort paymentPort = reference ->
+            Optional.of(payment);
+
+    ReconciliationReportRepository reportRepository =
+            mock(ReconciliationReportRepository.class);
+
+    when(reportRepository.save(any(ReconciliationReport.class)))
+            .thenAnswer(invocation -> invocation.getArgument(0));
+
+    ReconciliationService service = new ReconciliationService(
+            paymentPort,
+            reportRepository
+    );
+
+    ReconciliationReport saved = service.reconcileAndSave(
+            "ELEC-01",
+            LocalDate.of(2026, 12, 16),
+            List.of(new SettlementRecord(
+                    "PAY-FAILED-801",
+                    "ELEC-01",
+                    new BigDecimal("352.50")
+            ))
+    );
+
+    assertNotNull(saved.generatedAt());
+    assertEquals("ELEC-01", saved.billerCode());
+    assertEquals(1, saved.items().size());
+    assertEquals(
+            ReconciliationDifferenceType.STATUS_MISMATCH,
+            saved.items().get(0).differenceType()
+    );
+    assertTrue(saved.items().get(0).requiresManualReview());
+
+    verify(reportRepository).save(saved);
 }
 
 }
