@@ -969,6 +969,14 @@ As a finance team member, I want the system to generate a daily reconciliation r
 - **Given** a malformed or unreadable settlement file is provided.
 - **When** the reconciliation process is triggered.
 - **Then** the system aborts the reconciliation for that file and logs a descriptive file parsing error.
+- **And** the system stores no partial report or reconciliation items for the invalid file.
+
+**AC-03: Failed Payment Appears in Settlement**
+
+- **Given** a valid settlement record contains the PayLink payment reference and bill amount for a PayLink payment in the `FAILED` state.
+- **When** the reconciliation process runs.
+- **Then** the report records the item as a discrepancy requiring manual review.
+- **And** the payment state, wallet balances, and ledger entries remain unchanged.
 
 ### 3.27 US-27: Completed Payment Refund Request and Approval
 
