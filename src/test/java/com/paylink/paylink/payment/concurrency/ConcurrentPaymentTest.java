@@ -1,5 +1,10 @@
 package com.paylink.paylink.payment.concurrency;
 
+import com.paylink.paylink.biller.catalog.Biller;
+import com.paylink.paylink.biller.catalog.BillerAmountRange;
+import com.paylink.paylink.biller.catalog.BillerRepository;
+import com.paylink.paylink.biller.catalog.BillerService;
+import com.paylink.paylink.biller.catalog.BillerServiceRepository;
 import com.paylink.paylink.payment.PaymentRepository;
 import com.paylink.paylink.payment.PaymentRequest;
 import com.paylink.paylink.payment.PaymentService;
@@ -23,6 +28,7 @@ import com.paylink.paylink.wallet.WalletRepository;
 import com.paylink.paylink.wallet.WalletService;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,18 +52,6 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * Hard case #4: two payments race for a wallet that only covers one of them.
- *
- * <p>The wallet owns the guarantee: {@code WalletRepository.findByIdForUpdate}
- * takes a pessimistic write lock, so the second payment waits, then sees the
- * money already reserved. Payment Processing must turn that refusal into a
- * REJECTED payment instead of an error, and must never leave the balance
- * negative or the losing inquiry consumed.</p>
- *
- * <p>This is a real transaction boundary test, so it runs against a database
- * (H2 in PostgreSQL mode) instead of the in-memory fakes.</p>
- */
 @SpringBootTest
 @Import(ConcurrentPaymentTest.SimulatedFraudConfiguration.class)
 @TestPropertySource(properties = {
@@ -97,9 +91,47 @@ class ConcurrentPaymentTest {
     @Autowired
     private WalletRepository wallets;
 
+    @Autowired
+    private BillerRepository billerRepository;
+
+    @Autowired
+    private BillerServiceRepository billerServiceRepository;
+
     private final ExecutorService pool =
             Executors.newFixedThreadPool(2);
 
+   @BeforeEach
+    void seedElectroElectricityCatalog() {
+        LocalDateTime now = LocalDateTime.now();
+
+        Biller electro = billerRepository.findByCode("ELECTRO")
+                .orElseGet(() -> billerRepository.save(
+                        new Biller(
+                                UUID.randomUUID(),
+                                "ELECTRO",
+                                "Electro Co",
+                                Biller.Protocol.REST_JSON,
+                                now
+                        )
+                ));
+
+        if (billerServiceRepository
+                .findByBiller_IdAndCode(electro.getId(), "ELECTRICITY")
+                .isEmpty()) {
+            billerServiceRepository.save(
+                    new BillerService(
+                            UUID.randomUUID(),
+                            electro,
+                            "ELECTRICITY",
+                            "Electricity Bill",
+                            new BillerAmountRange(
+                                    new BigDecimal("1.00"),
+                                    new BigDecimal("100000.00")
+                            )
+                    )
+            );
+        }
+    }
     @AfterEach
     void stopPool() {
         pool.shutdownNow();
@@ -303,10 +335,6 @@ class ConcurrentPaymentTest {
         return walletId;
     }
 
-    /**
-     * This test owns wallet concurrency, not fraud. Keep the deterministic
-     * simulated fraud port even when the real FraudService bean is present.
-     */
     @TestConfiguration
     static class SimulatedFraudConfiguration {
 
