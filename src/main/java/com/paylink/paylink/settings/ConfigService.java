@@ -7,6 +7,7 @@ import com.paylink.paylink.audit.AuditService;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 public class ConfigService {
 
@@ -21,11 +22,24 @@ public class ConfigService {
         this.audit = Objects.requireNonNull(audit, "audit must not be null");
     }
 
-    public BigDecimal getDecimal(String key) {
+    public Optional<String> findString(String key) {
         requireKey(key);
-        String raw = store.find(key)
+        return store.find(key);
+    }
+
+    public String getString(String key) {
+        return findString(key)
                 .orElseThrow(() -> new IllegalArgumentException("Setting not found: " + key));
-        return parseDecimal(key, raw);
+    }
+
+    public BigDecimal getDecimal(String key) {
+        return parseDecimal(key, getString(key));
+    }
+
+    public BigDecimal getDecimal(String key, BigDecimal defaultValue) {
+        return findString(key)
+                .map(raw -> parseDecimal(key, raw))
+                .orElse(defaultValue);
     }
 
     public void updateDecimal(String actorId, String key, BigDecimal value) {

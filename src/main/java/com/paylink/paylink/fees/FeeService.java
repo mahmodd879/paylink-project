@@ -6,6 +6,7 @@ import com.paylink.paylink.payment.port.FeePort;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -13,10 +14,10 @@ public class FeeService implements FeePort {
 
     private static final int SCALE = 2;
 
-    private final Map<BillerKey, FeeStrategy> strategies;
+    private final Map<String, FeeStrategy> strategies;
     private final BigDecimal commissionRate;
 
-    public FeeService(Map<BillerKey, FeeStrategy> strategies, BigDecimal commissionRate) {
+    public FeeService(Map<String, FeeStrategy> strategies, BigDecimal commissionRate) {
         this.strategies = Map.copyOf(Objects.requireNonNull(strategies, "strategies must not be null"));
         this.commissionRate = Objects.requireNonNull(commissionRate, "commissionRate must not be null");
     }
@@ -38,9 +39,9 @@ public class FeeService implements FeePort {
     }
 
     private FeeStrategy strategyFor(BillerKey biller) {
-        FeeStrategy strategy = strategies.get(biller);
+        FeeStrategy strategy = strategies.get(biller.billerCode().toUpperCase(Locale.ROOT));
         if (strategy == null) {
-            throw new IllegalArgumentException("No fee strategy configured for " + biller);
+            throw new IllegalArgumentException("No fee strategy configured for biller " + biller.billerCode());
         }
         return strategy;
     }
