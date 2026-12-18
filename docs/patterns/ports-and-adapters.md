@@ -1,12 +1,24 @@
 # Pattern Note: Ports and Adapters in Payment Processing
 
 ## Problem
+
 Payment Processing needs a wallet, a biller, a fee rule and a fraud check. The
 wallet belongs to Hafsa, the biller and catalog to Mahmoud, the fee and fraud
 rules to Nada. The payment module must be testable and demoable before those
 modules exist, and must not be rewritten when they arrive.
 
-## Solution: Ports and Adapters (hexagonal)
+## Before code
+
+```java
+// Payment directly used another module's repository and HTTP client.
+Wallet wallet = walletRepository.findById(walletId).orElseThrow();
+RestClient electro = RestClient.builder().baseUrl(electroUrl).build();
+electro.post().uri("/pay").body(request).retrieve();
+// Every test needed PostgreSQL and a running biller.
+```
+
+## Pattern applied
+
 The payment module declares what it needs as small interfaces (ports) and
 depends only on those:
 
@@ -14,72 +26,93 @@ depends only on those:
 |---|---|---|---|
 | `WalletPort` | `hold`, `capture`, `release`, `getBalances`, `creditCommission` | `WalletServiceAdapter` -> Hafsa's `WalletService` | `FakeWalletPort` |
 | `BillerPort` | `inquire`, `pay`, `queryStatus` | `PaymentBillerPortAdapter` -> Mahmoud's `BillerAdapterRegistry` | `FakeBillerPort`, `SimulatedBillerPort` |
-| `BillerCatalogPort` | `resolveService` | Nada's catalog | `FakeBillerCatalogPort`, `SimulatedBillerCatalogPort` |
-| `FeePort` | `calculateFee`, `commission` | Nada's fee strategy | `FakeFeePort`, `SimulatedFeePort` |
-| `FraudPort` | `check` | Nada's chain of responsibility | `FakeFraudPort`, `SimulatedFraudPort` |
+| `BillerCatalogPort` | `resolveService` | `SimulatedBillerCatalogPort` (demo) / catalog implementation | `FakeBillerCatalogPort` |
+| `FeePort` | `calculateFee`, `commission` | Nada's `FeeService` | `FakeFeePort`, `SimulatedFeePort` |
+| `FraudPort` | `check` | Nada's `FraudService` | `FakeFraudPort`, `SimulatedFraudPort` |
 
 The dependency rule points inward: `PaymentServiceImpl` imports the ports and
 never the wallet/account/catalog entities. The adapters are the only classes
 that know both sides.
 
-## Replacing the demo adapters
-`SimulatedAdaptersConfiguration` declares each demo adapter with
-`@ConditionalOnMissingBean`. As soon as a real bean of the same type exists in
-the application context, the demo bean backs off automatically. No payment code
-changes, and the same tests keep running against the fakes.
+## AI prompt
 
-The biller is the exception: Mahmoud's `BillerConfiguration` always creates the
-adapters, so the payment module chooses explicitly between the two
-implementations:
+- **Role:** Java / Spring Boot developer designing the payment module before
+  the other modules are finished.
+- **Context:** payment needs wallet, biller, catalog, fee and fraud functions;
+  those modules are owned by other members and will arrive later; the project
+  needs fast unit tests and a deterministic demo with no external servers.
+- **Constraints:** payment depends only on ports it owns; ports speak payment
+  terms and simple DTOs; no entity or DTO leaks across module boundaries; the
+  real adapters translate to the other module's contract; simulated adapters
+  are used by default and must back off automatically when a real bean exists;
+  keep the biller choice explicit so tests stay deterministic.
+- **Output shape:** small port interfaces with records, real adapters,
+  simulated adapters in `SimulatedAdaptersConfiguration`, fake ports for tests,
+  contract tests for every fake, and a mapping table for the biller bridge.
 
-```properties
-# self-contained demo and tests (default)
-paylink.payment.biller=simulated
+## AI answer
 
-# the bridge to Mahmoud's adapters and the mock servers
-paylink.payment.biller=real
-```
+The assistant proposed the port list above with one adapter per real module,
+`SimulatedAdaptersConfiguration` using `@ConditionalOnMissingBean` for every
+simulated adapter, and a `PaymentConfiguration` that builds the payment
+services from ports. For the biller it first suggested replacing the payment
+`BillerPort` result types with the biller module types.
 
-## The bridge: two contracts, one adapter
-The payment module and the biller module never share DTOs. The bridge is the
-only class that knows both sides:
+## Critique
 
-| Payment port | Biller adapter | Translation |
-|---|---|---|
-| `BillerKey("ELECTRO", ...)` | `BillerCode.ELECTROCO` | `ELECTRO -> ELECTROCO`, `AQUA -> AQUACO`, `TOPUPNET -> TOPUPNET`; `NETCO` has no adapter yet |
-| `inputFields.meterNumber` / `customerNumber` / `mobileNumber` | `inquire(subscriberAccount)` | pick the field that belongs to the biller |
-| `BillPaymentCommand` | `BillerPaymentRequest` | `providerReference` is the subscriber account, `paymentReference` is our `PAY-...` |
-| `SUCCEEDED` | `BillPaymentStatus.SUCCESS` | biller transaction id becomes the provider reference |
-| `PENDING` | `BillPaymentStatus.UNKNOWN` | the hold stays reserved |
-| `FAILED` | `BillPaymentStatus.REFUSED` | the biller message is stored as the failure reason |
-| `TIMEOUT` / `ResourceAccessException` | `BillerTimeoutException` | the payment becomes `UNKNOWN`, never `REFUSED` |
-| `BillStatusQuery(billerCode, paymentReference)` | `queryStatus(paymentReference)` | the biller code picks the adapter; the payment reference is the client transaction reference |
+- **Biller is the exception:** `BillerConfiguration` always creates the real
+  adapters, so a conditional simulated bean cannot reliably replace them. The
+  payment module therefore chooses explicitly with
+  `paylink.payment.biller=simulated|real`; `simulated` stays the default for
+  tests and the recorded demo.
+- **Bridge instead of shared DTOs:** rejected replacing the payment port with
+  `BillerAdapter`. Both contracts were already merged and tested. One
+  `PaymentBillerPortAdapter` translates between them (ADR 0002).
+- **Safe mappings:** the bridge maps `SUCCEEDED -> SUCCESS`,
+  `PENDING -> UNKNOWN`, `FAILED -> REFUSED`, and timeout/network errors to a
+  timeout exception so the payment becomes `UNKNOWN` and never `REFUSED`.
+- **Status query:** `queryStatus(String)` was changed to
+  `BillStatusQuery(billerCode, paymentReference)` because one string cannot
+  select the biller; `bill_inquiry.biller_code` (V13) stores the biller at
+  inquiry time.
+- **Commission needs a lookup:** `WalletPort.creditCommission` required
+  `WalletService.findWalletId`, added as a coordination point with Hafsa and
+  hidden inside `WalletServiceAdapter`.
+- **Contract tests:** every fake has its own tests, so a contract change shows
+  up before integration.
 
-The status query carries both values because the payment reference alone
-cannot select a biller. That is why `bill_inquiry` now stores `biller_code`
-(V13) and the retry job asks by `payment.getReference()`.
+## Final code
 
-## Why this shape
-- Parallel teams: the payment flow was complete and tested while the wallet,
-  biller and fee modules were still being written.
-- Contract tests: each fake has its own tests, so a contract change shows up
-  before integration.
-- Swappable in the demo: the simulated biller supports `demo=REFUSE` and
-  `demo=UNKNOWN` to show a refund and a timeout without external servers.
-
-## Trade-offs
-- Mapping between port DTOs and module DTOs (`WalletServiceAdapter` converts
-  `WalletBalances`), which is a few extra lines.
-- A port method can be used by only one module; adding a method is a contract
-  change and must be communicated (see the Nada contract pack).
-- `WalletPort.creditCommission` needs `WalletService.findWalletId`; this was
-  added as a coordination point with Hafsa, and the adapter encapsulates it.
+- `src/main/java/com/paylink/paylink/payment/port/` — `WalletPort`,
+  `BillerPort`, `BillerCatalogPort`, `FeePort`, `FraudPort` and their records
+  (`BillInquiryCommand`, `BillPaymentCommand`, `BillStatusQuery`,
+  `BillPaymentResult`, `FeeBreakdown`, `FraudCheckRequest`, `FraudDecision`,
+  ...).
+- `.../payment/adapter/WalletServiceAdapter.java` — maps wallet balances and
+  calls `WalletService`.
+- `.../payment/adapter/PaymentBillerPortAdapter.java` — bridge to
+  `BillerAdapterRegistry` with aliases (`ELECTRO -> ELECTROCO`,
+  `AQUA -> AQUACO`, `TOPUPNET -> TOPUPNET`) and per-biller bulkhead.
+- `.../payment/adapter/PaymentReconciliationAdapter.java` — implements
+  `PaymentReconciliationPort` for the reconciliation module.
+- `.../payment/adapter/simulated/SimulatedAdaptersConfiguration.java` —
+  conditional simulated `BillerPort`, `BillerCatalogPort`, `FeePort`,
+  `FraudPort`; `SimulatedBillerPort` supports `demo=REFUSE` / `demo=UNKNOWN`.
+- `.../payment/PaymentConfiguration.java` — wires ports, subjects and policies
+  from the available beans.
 
 ## Tests
-`PaymentConfigurationTest` proves that a real bean replaces the simulated one
-and that `paylink.payment.biller=real` wires the bridge. The fake contract tests
+
+`PaymentConfigurationTest` proves a real bean replaces the simulated one and
+that `paylink.payment.biller=real` wires the bridge. The fake contract tests
 (`FakeBillerPortTest`, `FakeWalletPortTest`, `FakeFeePortTest`,
 `FakeFraudPortTest`) pin the behaviour the payment flow relies on.
 `WalletServiceAdapterTest` checks the mapping and delegation, and
 `PaymentBillerPortAdapterTest` covers every row of the bridge table, including
-the timeout-is-not-a-refusal rule.
+the timeout-is-not-a-refusal rule. `PaymentBillerPortAdapterBulkheadTest`
+covers the per-biller isolation.
+
+## Folders
+
+See the single mapping table in [`docs/patterns/README.md`](README.md)
+(supporting row: Ports & Adapters).

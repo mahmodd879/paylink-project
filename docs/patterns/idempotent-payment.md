@@ -1,12 +1,24 @@
 # Pattern Note: Idempotent Payment Requests (FR-10)
 
 ## Problem
+
 A customer presses "Pay", the network drops the response and the client retries.
 Without protection the customer is charged twice, two holds are created and the
 biller receives two instructions. The same happens when a mobile app retries a
 timeout automatically.
 
-## Solution: Idempotent Consumer
+## Before code
+
+```java
+// Retry = second payment: the server did not remember the first request.
+Payment payment = new Payment(...);
+UUID holdId = wallet.hold(walletId, total);
+biller.pay(...);
+paymentRepository.save(payment);
+```
+
+## Pattern applied
+
 The payment endpoint requires an `Idempotency-Key` header. The key is stored on
 the payment row with a unique constraint on `(customer_id, idempotency_key)`.
 
@@ -31,79 +43,84 @@ The bill inquiry is marked `USED` only **after** the wallet hold succeeds, so a
 rejected payment does not consume the inquiry and the customer can retry with
 money in the wallet.
 
-## Why this shape
-- The key is scoped per customer, so two customers can use the same value
-  without colliding (Q-09 team assumption).
-- The request hash catches a reused key with different amount/service instead
-  of silently returning the old result.
-- The database constraint is what makes the guarantee hold under concurrency;
-  an application-only check would race.
+## AI prompt
 
-## Expiry window (FR-10, Q-09)
-Q-09 proposes keeping keys for 24 hours. The window is
-`paylink.payment.idempotency-retention`, default `24h`, so the number lives in
-configuration and can be shortened in a demo or a test. The expiry moment is
-derived from `payment.created_at + retention`; no extra column can drift from
-the payment row.
+- **Role:** Payment Processing developer implementing FR-10 (idempotent payment)
+  and Q-09 (24-hour retention).
+- **Context:** `payment` row already stores `idempotency_key` and
+  `request_hash` with `UNIQUE (customer_id, idempotency_key)`; the payment
+  endpoint receives the `Idempotency-Key` header; a duplicate request may
+  arrive while the first is in progress, after completion, or after 24 hours.
+- **Constraints:** look up the key before any hold or biller call; replay
+  inside the window returns the original payment and history with no new side
+  effects; same key with different request details returns 409 and leaves the
+  original unchanged; after 24 hours reject with 409 (do not reuse the key);
+  use TDD; keep expiry derived from `created_at + retention` with a
+  configurable `paylink.payment.idempotency-retention` (default `24h`); use the
+  database unique constraint as the final guard for simultaneous requests.
+- **Output shape:** service logic and request hash check, expiry test cases
+  (for example 23h replay vs 25h reject), exception classes and HTTP 409
+  mapping, configuration property, controller test, and an updated pattern note
+  and prompt log.
 
-After the window:
+## AI answer
 
-- the key is **not** reusable for a new payment; the request is rejected with
-  HTTP 409 `Idempotency key has expired`;
-- the original payment and its history stay untouched as the financial record;
-- the key still occupies the `(customer_id, idempotency_key)` unique index, so
-  two customers can never collide and a customer cannot silently replay an old
-  payment much later.
+The assistant proposed a standard Idempotent Consumer: store the key and a
+request hash on the payment row, look up the key before doing any work, replay
+the stored result when the hash matches, and reject a different request with
+409. It also suggested a dedicated `idempotency_expires_at` column with a
+Flyway migration for the 24-hour rule.
 
-This is deliberately stricter than "allow reuse after 24h": a customer who
-wants to pay the same bill again must start a new inquiry and use a new key,
-which keeps the money trail unambiguous.
+## Critique
 
-## Asynchronous callback (FR-14, hard case #6)
-TopUpNet answers "accepted" and confirms later through a callback. The
-callback endpoint (Biller Integration) calls:
+- **Expiry column rejected:** `idempotency_expires_at` would duplicate
+  `payment.created_at`, need a backfill for existing payments and could drift.
+  The chosen rule is derived: `payment.created_at + idempotency-retention
+  (24h)`, so there is one source of truth and no new migration.
+- **Check expiry before the hash:** an expired key is expired even for the
+  original request; this keeps the semantics simple and prevents an old key
+  from replaying months later.
+- **After expiry, reject instead of reuse:** returning the old payment would
+  confuse a legitimate new payment, and silently reusing the key would make the
+  financial trail ambiguous. HTTP 409 tells the client to start a new inquiry
+  with a new key.
+- **Database constraint stays:** an application-only check would race. The
+  unique index `(customer_id, idempotency_key)` is the final guard, and the
+  concurrency test proves two parallel attempts store one `COMPLETED` and one
+  `REJECTED` payment without overspending.
+- **Inquiry marked USED after hold:** a rejected payment (insufficient funds,
+  fraud, expired inquiry) leaves the inquiry `ACTIVE` so the customer can retry.
 
-```java
-BillerCallbackOutcome applyBillerResult(
-        String paymentReference,
-        boolean success,
-        String billerRef,
-        String failureReason
-);
-```
+## Final code
 
-Rules:
-
-- the payment row is locked (`findByReferenceForUpdate`) before it is read, so
-  two deliveries of the same callback cannot both capture or release the hold;
-- only a payment in `UNKNOWN` can be resolved; a late success captures the hold,
-  credits the agent commission and publishes `PaymentCompleted`, a failure
-  releases the hold and publishes `PaymentFailed`;
-- the same outcome again returns `DUPLICATE_IGNORED` and changes nothing;
-- a contradictory callback (success after `REFUNDED`, failure after
-  `COMPLETED`) or one that arrives before the payment is `UNKNOWN` returns
-  `REJECTED` and is left for support;
-- an unknown reference is `IllegalArgumentException` -> HTTP 404;
-- a missing biller reference falls back to our `PAY-...` reference;
-- every delivery is written to `callback_log` (V14) with its outcome, so the
-  duplicate is logged without being processed again (AC-02).
-
-A first move into `UNKNOWN` (timeout, network error) publishes
-`PaymentUnknown`; the hold stays reserved and the customer is told that the
-payment is still being processed. The final callback publishes
-`PaymentCompleted` or `PaymentFailed` exactly once.
+- `src/main/java/com/paylink/paylink/payment/PaymentServiceImpl.java` — key
+  lookup, expiry check, request hash comparison, side effects.
+- `.../payment/Payment.java` — `idempotencyExpiresAt()` derived from
+  `createdAt + retention`.
+- `.../payment/PaymentProperties.java`, `application.properties` —
+  `paylink.payment.idempotency-retention=24h` and
+  `paylink.payment.inquiry-validity=5m`.
+- `.../payment/IdempotencyExpiredException.java`,
+  `IdempotencyConflictException.java` — mapped to HTTP 409.
+- `.../api/PaymentController.java` — requires `Idempotency-Key` and maps errors.
+- `src/main/resources/db/migration/V10__create_payment_tables.sql` — unique
+  `(customer_id, idempotency_key)` and `request_hash`.
+- Later callback work (`V14`, `V15`) kept the same key row and added
+  `callback_log` and the `PAYMENT_UNKNOWN` notification type.
 
 ## Tests
+
 `PaymentServiceImplTest`: replay inside the window returns the same payment
 without a second biller call, replay after the window throws
 `IdempotencyExpiredException` without holding or calling the biller, same key
-with a different request is rejected, a rejected payment leaves the inquiry
-`ACTIVE`. It also covers the callback: success captures once, failure refunds
-once, a duplicate callback is ignored, contradictions are rejected.
+with a different request is rejected, and a rejected payment leaves the inquiry
+`ACTIVE`. It also covers the callback rules: success captures once, failure
+refunds once, duplicates are ignored, contradictions are rejected.
 `PaymentPropertiesTest` pins the `24h` default, `PaymentTest` pins the derived
-expiry, and `PaymentControllerTest` proves the 409 response. The
-`PaymentServiceImplTest` callback cases also assert the `callback_log` row
-(APPLIED, DUPLICATE_IGNORED, REJECTED), `PaymentNotificationListenerTest`
-covers the `PAYMENT_UNKNOWN` notification, and the concurrency test proves that
-two parallel attempts create exactly two stored payments (one `COMPLETED`, one
-`REJECTED`) and never spend more than the wallet holds.
+expiry, `PaymentControllerTest` proves the 409 response, and
+`ConcurrentPaymentTest` proves the concurrency guarantee.
+
+## Folders
+
+See the single mapping table in [`docs/patterns/README.md`](README.md)
+(supporting row: Idempotent Consumer).
