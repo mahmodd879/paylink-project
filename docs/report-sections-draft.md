@@ -67,37 +67,35 @@ Known limits and gaps:
 
 ### 1.3 Performance
 
-PayLink is designed so that the slowest step, the biller network call, does
-not lock the whole system and does not cause double spending.
+PayLink keeps money writes transactional and puts each biller behind a
+bulkhead, but the current request transactions hold a database connection
+while waiting for the biller call.
 
 | Design choice | Effect on performance | Evidence |
 |---|---|---|
 | Per-biller bulkhead with non-blocking `tryAcquire` | Caps concurrent calls per biller and fails fast when a biller is saturated; request threads do not pile up waiting. | `PaymentBillerPortAdapter`, `BillerProperties.maxConcurrentCalls` (default 250) |
-| Short database transactions around wallet holds and ledger writes | Locks are held only while money rows change, not during the remote biller call. | `WalletServiceImpl`, `PaymentServiceImpl` |
+| Request transaction wraps the wallet hold, ledger writes and biller call | The database connection and wallet row lock stay held during the remote biller call, so connection-pool use grows with latency. | `PaymentServiceImpl.pay`, `BillInquiryServiceImpl.inquire` |
 | Append-only ledger with indexes and unique constraints | Balances are computed from indexed rows; unique keys stop duplicate top-ups and holds at the database. | `V2`–`V7`, `WalletServiceImpl` |
 | Idempotency check before side effects | A repeated request returns the stored payment with no second hold or biller call. | `payment/idempotent-payment.md` |
-| Async mock-style notification channels after commit | Notification work runs after the payment response path and is independent per channel. | `PaymentNotificationListener`, `NotificationDispatcher` |
+| After-commit notifications on three channels | A notification failure cannot roll back a payment. Delivery is synchronous on the request thread and uses separate transactions per channel write, so it adds latency and database connections under load. | `PaymentNotificationListener`, `NotificationDispatcher` |
 | Retry with fixed delays instead of tight polling | A slow bank or biller does not cause a busy loop; the retry scan runs every 30 seconds. | `paylink.payment.retry-scan-ms=30000`, `PaymentRetryServiceImpl` |
 | Pagination on customer payment history | `V12` adds an index on `payment(customer_id, created_at)` for the customer history query. | `V12__index_payment_customer_created_at.sql` |
 
-Measured performance so far:
+Measured performance:
 
-- Existing local k6 run (`load-test/payments.js`, 20 payments per second for
-  one minute against the mock billers): **1201 iterations, 0.00% HTTP
-  failures, p(95) 107 ms** (`docs/deployment-and-load-test.md`).
-- The brief asks for **100 payments per second for one minute**. That run has
-  not been completed yet. The script supports `RATE=100`, but each virtual
-  user needs a funded wallet; a card top-up is limited to 9000 EGP
-  (`paylink.topup.max-amount`), so the setup must create enough funded
-  customers before the run starts.
-- The current script checks that the inquiry and payment responses are 2xx and
-  that the payment response says `COMPLETED`; the last point should be
-  confirmed in the report from the run output before the number is quoted as a
-  final result.
+- Local k6 run on 2026-12-18 (`load-test/payments.js`, 100 payments per
+  second for one minute, 700 funded customers, mock ElectroCo): **6000
+  iterations, 0 dropped iterations, 0.00% HTTP failures, p(95) 369 ms,
+  median 226 ms, 18000/18000 checks passed (all payments `COMPLETED`)**.
+  Details are in `docs/deployment-and-load-test.md`.
+- The local run used a prefilled Hikari pool of 420, PostgreSQL
+  `max_connections=600` and `synchronous_commit=off`. With the default Hikari
+  pool of 10 the 100/s run exhausted connections; these are local test
+  settings, not production defaults.
+- Earlier 20/s baseline: 1201 iterations, 0.00% HTTP failures, p(95) 107 ms.
 
-This section reports only one measured load-test result. No production-like
-latency or throughput numbers are claimed until the 100/s run is executed and
-recorded.
+These numbers come from the local test setup above; no production-like
+latency or throughput claims are made.
 
 ## 2. Deployment comparison: local machine, VM and cloud
 
@@ -150,13 +148,10 @@ deployments already exist.
 
 ## 3. Open items before the final report
 
-- Run the 100 payments/second k6 test for one minute with enough funded
-  customers, verify payments reach `COMPLETED`, and update
-  `docs/deployment-and-load-test.md` with the measured result. That requires
-  Docker and k6; neither was available in the current environment when this
-  draft was written.
-- If the 100/s run cannot be completed, keep the report text explicit: the
-  measured result is 20/s, the 100/s target is set in the script but not yet
-  verified.
+- The 100/s load test is complete (see
+  `docs/deployment-and-load-test.md`). Its result depends on the local test
+  tuning listed there; before claiming production capacity, move
+  notifications off the request path and shorten the payment transaction
+  around the biller call.
 - The observer note still lives at `docs/observer-pattern-note.md`; the map in
   `docs/patterns/README.md` points to it.
