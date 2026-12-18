@@ -5,6 +5,7 @@ import com.paylink.paylink.payment.PaymentRequest;
 import com.paylink.paylink.payment.PaymentService;
 import com.paylink.paylink.payment.PaymentState;
 import com.paylink.paylink.payment.PaymentView;
+import com.paylink.paylink.payment.adapter.simulated.SimulatedFraudPort;
 import com.paylink.paylink.payment.inquiry.BillAmounts;
 import com.paylink.paylink.payment.inquiry.BillInquiry;
 import com.paylink.paylink.payment.inquiry.BillInquiryRepository;
@@ -12,6 +13,7 @@ import com.paylink.paylink.payment.inquiry.BillInquiryStatus;
 import com.paylink.paylink.payment.port.BillerCatalogPort;
 import com.paylink.paylink.payment.port.BillerKey;
 import com.paylink.paylink.payment.port.BillerServiceInfo;
+import com.paylink.paylink.payment.port.FraudPort;
 import com.paylink.paylink.wallet.BalanceBucket;
 import com.paylink.paylink.wallet.LedgerEntry;
 import com.paylink.paylink.wallet.LedgerEntryType;
@@ -24,6 +26,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.TestPropertySource;
 
 import java.math.BigDecimal;
@@ -53,6 +59,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * (H2 in PostgreSQL mode) instead of the in-memory fakes.</p>
  */
 @SpringBootTest
+@Import(ConcurrentPaymentTest.SimulatedFraudConfiguration.class)
 @TestPropertySource(properties = {
         "spring.datasource.url=jdbc:h2:mem:paylink_concurrency;"
                 + "MODE=PostgreSQL;DB_CLOSE_DELAY=-1;"
@@ -294,5 +301,19 @@ class ConcurrentPaymentTest {
 
         wallets.save(wallet);
         return walletId;
+    }
+
+    /**
+     * This test owns wallet concurrency, not fraud. Keep the deterministic
+     * simulated fraud port even when the real FraudService bean is present.
+     */
+    @TestConfiguration
+    static class SimulatedFraudConfiguration {
+
+        @Bean
+        @Primary
+        FraudPort simulatedFraudPort() {
+            return new SimulatedFraudPort();
+        }
     }
 }
