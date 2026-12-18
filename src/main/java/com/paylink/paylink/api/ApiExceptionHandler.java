@@ -11,6 +11,7 @@ import com.paylink.paylink.payment.port.BillerTimeoutException;
 import com.paylink.paylink.payment.port.BillerUnavailableException;
 import com.paylink.paylink.payment.port.InvalidBillerInputException;
 import com.paylink.paylink.payment.port.UnknownBillerServiceException;
+import com.paylink.paylink.reconciliation.SettlementCsvParser.SettlementFileParsingException;
 import com.paylink.paylink.wallet.DuplicateHoldException;
 import com.paylink.paylink.wallet.InsufficientFundsException;
 
@@ -193,6 +194,22 @@ public class ApiExceptionHandler {
                 : HttpStatus.BAD_REQUEST;
 
         return build(status, message, request);
+    }
+
+    @ExceptionHandler(SettlementFileParsingException.class)
+    public ResponseEntity<ErrorResponse> handleSettlementFileParsing(
+            SettlementFileParsingException exception,
+            HttpServletRequest request
+    ) {
+        String message = messageOf(exception, "Invalid settlement file");
+
+        LOG.warn(
+                "Settlement file parsing failed on {}: {}",
+                request.getRequestURI(),
+                message
+        );
+
+        return build(HttpStatus.BAD_REQUEST, message, request);
     }
 
     @ExceptionHandler(Exception.class)

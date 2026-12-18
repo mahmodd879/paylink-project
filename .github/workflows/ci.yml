@@ -47,6 +47,9 @@ jobs:
       - name: Build, test and check coverage (70%)
         run: mvn verify
 
+      - name: Build Docker images
+        run: docker compose build
+
       - name: Upload coverage report
         if: always()
         uses: actions/upload-artifact@v4
