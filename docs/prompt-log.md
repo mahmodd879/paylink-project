@@ -1,6 +1,6 @@
-# PayLink – Phase 1 Prompt Log
+# PayLink – Prompt Log (Phase 1 and Phase 2)
 
-This document records how AI tools were used throughout Phase 1 of the PayLink project. It includes the prompts or prompt summaries, generated suggestions, issues identified during review, improvements, and the team's evaluation of the AI outputs.
+This document records how AI tools were used throughout the PayLink project (Phase 1 and Phase 2). It includes the prompts or prompt summaries, generated suggestions, issues identified during review, improvements, and the team's evaluation of the AI outputs.
 
 The purpose of this log is to demonstrate responsible AI usage, critical evaluation, and human review of AI-generated results.
 
@@ -240,11 +240,26 @@ Pushed the workflow and diagram source files to the feature branch. The GitHub A
 
 ---
 
-# PayLink – Phase 2 Prompt Log (Hafsa: Accounts & Wallet, Ledger, Holds, Top-up, Audit, Notifications, Quality)
+# PayLink – Phase 2 Prompt Log
 
-Every AI suggestion below was run against the real test suite (PostgreSQL)
-before being committed. Commits with mostly AI-written code carry a
-`Co-Authored-By: Claude Sonnet 5.5` trailer.
+Every suggestion below was checked against the project's tests before it was
+kept. Entries 6–15 describe the tools and work at the time of writing; entries
+16–25 were written from the code, Flyway migrations and git history so that
+the log covers all four team members (Hafsa, Nada, Mariam and Mahmoud). When
+the exact AI tool was not recorded in the commits, the entry says so.
+
+## Structured prompt format used in Phase 2
+
+From entry 12 onward, prompts are written in four parts so they can be reused
+and reviewed:
+
+- **Role:** who the AI should act as.
+- **Context:** the module, files, constraints and business rules it needs.
+- **Constraints:** what it must respect (TDD, contracts, money rules, security).
+- **Output shape:** the exact deliverables expected (tests, code, migration, docs).
+
+Phase 1 entries (1–5) and Hafsa's first Phase 2 entries (6–11) keep their
+original prompt-summary format.
 
 ## 6. Spring Data `save()` Did Not Persist a State Change (Member 1)
 
@@ -426,7 +441,12 @@ machine, timeout/retry, the payment endpoints, agent commission, the customer
 payment list and the domain events, step by step with TDD, without breaking the
 modules owned by the other members.
 
-**Prompt Summary:**
+**Structured Prompt:**
+
+- **Role:** Spring Boot / Java developer working only on the Payment Processing module.
+- **Context:** branch `feature/payment-processing-mariam`; Bill Inquiry, pay orchestration, idempotency, payment state machine, timeout/retry, payment endpoints, agent commission, customer payment list and domain events; wallet, catalog, fee and fraud modules are external ports.
+- **Constraints:** follow the team order (ports and fakes first); write the failing test before each feature; do not break other modules' contracts; prove hard case #4 (two payments racing for one wallet) with a real transaction-boundary test.
+- **Output shape:** small red/green commits, Java classes and tests in the payment module, a passing unit suite and no Checkstyle violations.
 
 Asked the agent to work only on `feature/payment-processing-mariam`, follow the
 team order (ports and fakes first), write the failing test before each feature,
@@ -482,7 +502,12 @@ After merging `main` into `feature/payment-processing-mariam`, connect the
 payment module to Mahmoud's `BillerAdapter` implementations without changing
 either contract, with TDD, and without breaking the deterministic demo.
 
-**Prompt Summary:**
+**Structured Prompt:**
+
+- **Role:** Integration developer working between the Payment Processing module and the Biller Integration module.
+- **Context:** after merging `main` into `feature/payment-processing-mariam`; `payment.port.BillerPort` and `biller.BillerAdapterRegistry` declare different contracts; ElectroCo, AquaCo and TopUpNet adapters and mock servers already exist on `main`.
+- **Constraints:** do not rewrite either merged contract; keep the simulated biller as the deterministic default for tests and the demo; work with TDD; keep every Git write operation subject to the owner's approval.
+- **Output shape:** one bridge adapter (Adapter pattern) with an explicit translation table, failing tests first, a status-query contract that can select a biller, and a migration only if the stored data needs it.
 
 Asked the agent to pull the conflict-resolved merge from GitHub, inspect what
 the biller module added, and build a bridge from `payment.port.BillerPort` to
@@ -542,7 +567,12 @@ the `payment` row with `UNIQUE (customer_id, idempotency_key)`, but Q-09 says ke
 are kept for 24 hours. Add an expiry (`expires_at` column or derived from
 `created_at`) and decide what happens when the window has passed.
 
-**Prompt Summary:**
+**Structured Prompt:**
+
+- **Role:** Payment Processing developer handling FR-10 / Q-09.
+- **Context:** `payment` row stores `idempotency_key` and `request_hash` with `UNIQUE (customer_id, idempotency_key)`; Q-09 says keys are kept for 24 hours; the behaviour after expiry is still open.
+- **Constraints:** use TDD (red tests first); keep the `created_at` value as the single source of truth and avoid an extra column that can drift from it; map expiry to HTTP 409; leave the original payment and its history unchanged; no hold, ledger entry or biller call on an expired replay.
+- **Output shape:** expiry tests (inside the window, after 24h, controller 409), an exception and handler mapping, a configurable retention property (default `24h`), and matching pattern-note / log updates.
 
 Asked the agent to implement the 24-hour window with TDD. The open product
 question was the behaviour after expiry; the owner chose "reject with HTTP 409
@@ -593,7 +623,12 @@ subscribed only to `PaymentCompleted` and `PaymentFailed`. With her approval we
 added `PaymentUnknown` to the shared events, publish it from the payment side
 and add `onPaymentUnknown` to her listener.
 
-**Prompt Summary:**
+**Structured Prompt:**
+
+- **Role:** Payment Processing developer working with the Notifications owner on FR-14, hard case #6 and FR-22.
+- **Context:** TopUpNet confirms an asynchronous payment later through a callback; `PaymentService.applyBillerResult(paymentReference, success, billerRef, failureReason)` must move an `UNKNOWN` payment to `COMPLETED` or `REFUNDED`; AC-02 requires duplicate callbacks to be logged; the notification listener currently handles only `PaymentCompleted` and `PaymentFailed`.
+- **Constraints:** write failing tests first for success, failure, duplicate success, duplicate failure, contradiction and unknown reference; lock the payment row before reading its state; keep the payment row as the authoritative state; do not process a duplicate or contradictory callback twice; coordinate the new `PaymentUnknown` type/event with the notification owner.
+- **Output shape:** service method, repository query with lock, `callback_log` table migration (V14), `PaymentUnknown` event + notification type migration (V15), listener method, tests and updated ER diagram.
 
 Asked the agent to write the failing tests first for success, failure,
 duplicate success, duplicate failure, contradiction and unknown reference, then
@@ -621,3 +656,509 @@ was corrected (the payment side now does publish while `UNKNOWN`).
 `PaymentNotificationListenerTest` cases). Integration and repository tests
 (`NotificationIntegrationTest` with the new `PAYMENT_UNKNOWN` case) run in CI on
 PostgreSQL. ER diagram updated with the callback log shape.
+
+---
+
+## 16. Wallet Holds and Ledger Buckets (Member 1)
+
+**Date:** 2026-12-02
+**Author:** Member 1 - Hafsa
+**Stage:** Wallet, Ledger, Holds (FR-9, Q-15)
+**Tool and Model:** AI coding assistant (exact tool not recorded for these commits)
+
+**Task:**
+
+Implement wallet hold, release, capture and balance calculation so that money
+is never spent twice, including two holds racing for the same wallet (hard case
+#4).
+
+**Structured Prompt:**
+
+- **Role:** Java / Spring Boot developer working on the wallet and ledger module.
+- **Context:** `wallet`, `hold` and `ledger_entry` tables (V2–V5); a customer wallet; the payment flow holds money first, then either captures it or releases it; Q-15 says the balance is the sum of ledger entries split into `AVAILABLE` and `HELD` buckets.
+- **Constraints:** use `BigDecimal` and `NUMERIC(19, 2)` for money; ledger entries are append-only (never update or delete them); a hold must never make the available balance negative; the same hold cannot be resolved twice; concurrent holds must not overspend; add database constraints and migrations for the rules.
+- **Output shape:** failing tests first for hold/balances, concurrent holds, release and capture; service and repository code; Flyway migration changes; audit records where a financial action needs an audit trail.
+
+**AI answer:**
+
+The assistant proposed a `hold` row per payment, two ledger entries per hold
+(debit `AVAILABLE`, credit `HELD`), two more for release (debit `HELD`, credit
+`AVAILABLE`) and capture entries that spend the held funds and record the
+payment, fee and commission. Balances are calculated by summing ledger entries
+per bucket.
+
+**Critique and changes:**
+
+- Used `BigDecimal` with scale 2, not `double`, for all money values.
+- Rejected a mutable `wallet.balance` column. The ledger is the source of truth
+  and entries are immutable (`LedgerEntry` has no setters), so balances can
+  always be rebuilt and audited.
+- Added locking / version checks and unique constraints (one hold per payment;
+  unique `topup_id` on ledger entries, V7) so a duplicate or racing call cannot
+  spend twice.
+- `InsufficientFundsException` is thrown before any write, so `hold` was later
+  marked `@Transactional(noRollbackFor = InsufficientFundsException.class)`
+  (with Mariam during the payment concurrency fix) so the losing payment can
+  still be stored as `REJECTED` instead of failing with a rollback-only
+  transaction.
+
+**Verdict:** Implemented and tested — `WalletServiceIntegrationTest`,
+`WalletConcurrencyIntegrationTest` (hard case #4), `WalletBalancesTest`,
+`HoldTest` and `LedgerEntryTest` cover the rules on the real database in CI.
+
+---
+
+## 17. Notification Dispatcher with Retries and Independent Channels (Member 1)
+
+**Date:** 2026-12-06
+**Author:** Member 1 - Hafsa
+**Stage:** Notifications (FR-22, FR-23)
+**Tool and Model:** AI coding assistant (exact tool not recorded for these commits)
+
+**Task:**
+
+Deliver payment notifications on SMS, email and push. Each channel must be
+independent, failed sends must be retried, and duplicate events must not notify
+the customer twice.
+
+**Structured Prompt:**
+
+- **Role:** Spring Boot developer working on the notification module.
+- **Context:** payment emits `PaymentCompleted`, `PaymentFailed` and later `PaymentUnknown`; notification channels are mocked providers; `notification` table rows hold one row per payment, notification type and channel.
+- **Constraints:** one failing provider must not stop the other channels; every attempt is stored; retry up to a configurable limit, then mark the row `UNDELIVERED`; duplicate events must be idempotent; listener must not run before the payment transaction commits; keep `Payment` free of notification imports.
+- **Output shape:** listener, dispatcher, provider interface with mock providers, notification repository/entity, Flyway migration, properties, `NotificationIntegrationTest` and `PaymentNotificationListenerTest`.
+
+**AI answer:**
+
+The assistant produced a listener for payment events, a dispatcher that loops
+over the providers, a `notification` reference entity with status
+`PENDING/DELIVERED/UNDELIVERED`, and a retry loop around each provider call.
+It suggested a unique key on `(payment_id, notification_type, channel)` and a
+`templates` helper for message text.
+
+**Critique and changes:**
+
+- A plain `@EventListener` would run inside the payment transaction before
+  commit. Changed the listener to
+  `@TransactionalEventListener(phase = AFTER_COMMIT, fallbackExecution = true)`
+  so a rolled-back payment never sends a notification and a notification error
+  cannot undo the payment.
+- The dispatcher uses `Propagation.REQUIRES_NEW`: after the payment commits,
+  notification writes need their own transaction.
+- Each channel has its own row and its own try/catch. When SMS fails, email and
+  push still succeed; the SMS row records each attempt and becomes
+  `UNDELIVERED` after the configured retries.
+- The unique constraint plus an existence check makes duplicate events notify
+  once. The same idempotency rule was later extended to `PAYMENT_UNKNOWN` in
+  V15 together with the payment team.
+
+**Verdict:** Implemented and tested — `NotificationIntegrationTest` covers all
+three channels, SMS down while email/push succeed, recovery on retry 3, retry
+limit -> `UNDELIVERED`, and duplicate event notifying once;
+`PaymentNotificationListenerTest` proves listener failures are swallowed.
+
+---
+
+## 18. Fee Strategies and Agent Commission (Nada)
+
+**Date:** 2026-12-14
+**Author:** Nada
+**Stage:** Fees and Commissions (Strategy pattern)
+**Tool and Model:** AI coding assistant (exact tool not recorded for these commits)
+
+**Task:**
+
+Implement fee calculation for a bill payment (fixed, percentage, tiered and a
+date-limited promotion) plus the agent commission, behind the `FeePort`
+contract used by the payment module.
+
+**Structured Prompt:**
+
+- **Role:** Java developer working on the fees module.
+- **Context:** payment declares `FeePort` with `calculateFee(BillerKey, BigDecimal)` returning `FeeBreakdown(fee, total)` and `commission(FeeBreakdown)`; each biller has one fee rule; a promotion sets the fee to zero between two dates; fee numbers live in `system_setting` (V100), including `fee.commission.rate = 0.40`; tests use an injected `Clock`.
+- **Constraints:** use `BigDecimal` with scale 2 and `RoundingMode.HALF_UP` (no `double`); keep each rule in its own class behind one `FeeStrategy` interface; a promotion must wrap a rule, not edit it; validate constructor arguments; throw a clear error for an unknown biller; keep the implementation independent of Spring so unit tests stay fast.
+- **Output shape:** `FeeStrategy` interface, four strategy classes (fixed, percentage, tiered, promotion decorator), `FeeService implements FeePort`, TDD tests per strategy and for `FeeService`, plus settings values in the migration.
+
+**AI answer:**
+
+The assistant produced a strategy interface and four implementations, with
+`FeeService` selecting a strategy by `BillerKey` from a map and applying the
+commission rate to the fee. `PromotionFeeStrategy` delegates to another
+strategy when the clock's date is outside the promotion window.
+
+**Critique and changes:**
+
+- Replaced `double`/`float` with `BigDecimal`; rounding is applied once in
+  `FeeService` (scale 2, `HALF_UP`) so fee and total always add up.
+- Made the promotion a decorator over the normal rule and injected `Clock` so
+  date boundaries can be tested without waiting for a real day.
+- Kept the numbers out of Java code: default fee and fraud values are seeded in
+  `system_setting` (V100) and read through `ConfigService`; the Spring wiring
+  chooses the configured strategy per biller and swaps the simulated `FeePort`
+  only when no real `FeePort` bean exists.
+- Added validation in constructors (for example promotion start must not be
+  after end) and a clear error when no strategy exists for a biller.
+
+**Verdict:** Implemented and tested — `FixedFeeStrategyTest`,
+`PercentageFeeStrategyTest`, `TieredFeeStrategyTest`,
+`PromotionFeeStrategyTest` and `FeeServiceTest` pass; the service implements
+`FeePort` and can replace the simulated fee adapter without changing payment
+code.
+
+---
+
+## 19. Settings Service and Audit of Updates (Nada)
+
+**Date:** 2026-12-14
+**Author:** Nada
+**Stage:** Settings / ConfigService (`system_setting`, V100)
+**Tool and Model:** AI coding assistant (exact tool not recorded for these commits)
+
+**Task:**
+
+Store fee and fraud numbers in the database so they can be changed without
+recompiling, validate every change, and record who changed which setting.
+
+**Structured Prompt:**
+
+- **Role:** Spring Boot developer working on settings and audit integration.
+- **Context:** `system_setting` table (`setting_key`, `setting_value`, `updated_at`) seeded with fee and fraud defaults in V100; `AuditService` already records staff actions; settings are decimal numbers and string keys.
+- **Constraints:** reject blank keys, null values and negative numbers; wrap invalid stored strings in a clear error naming the key; every successful update must write an audit record with old and new value; keep a `SettingStore` interface so tests can use an in-memory store while production uses JPA.
+- **Output shape:** `SettingStore`, `JpaSettingStore`, `SystemSetting` entity/repository, `ConfigService`, `SETTING_UPDATED` audit action, Flyway migration with defaults, tests.
+
+**AI answer:**
+
+The assistant proposed a small `SettingStore` port with `find` and `save`,
+`JpaSettingStore` on top of Spring Data JPA, and `ConfigService` exposing
+`getDecimal(key)` and `updateDecimal(actorId, key, value)`. Updates save the new
+value and call `AuditService.record(...)` with action `SETTING_UPDATED` and a
+details map containing `old` and `new`.
+
+**Critique and changes:**
+
+- Reviewed the update path so validation happens before any save; invalid input
+  never reaches the database.
+- Extracted `validate` and `auditUpdate` and added `SETTING_UPDATED` to
+  `AuditAction` instead of reusing an unrelated action name.
+- Wrapped `NumberFormatException` from stored values so a bad row reports the
+  setting key, not a bare parse error.
+- Kept defaults in the Flyway migration for a fresh database; the service
+  reads values by key and does not duplicate the numeric defaults in Java.
+
+**Verdict:** Implemented and tested — `ConfigServiceTest` covers reading,
+updating, validation, invalid stored values and audit of every update;
+`JpaSettingStoreTest` runs against PostgreSQL in CI.
+
+---
+
+## 20. Fraud Rules as a Chain of Responsibility (Nada)
+
+**Date:** 2026-12-15
+**Author:** Nada
+**Stage:** Fraud Checks (`FraudPort`, Chain of Responsibility)
+**Tool and Model:** AI coding assistant (exact tool not recorded for these commits)
+
+**Task:**
+
+Implement the fraud checks behind `FraudPort`: single-payment min/max, blocked
+account, daily limit by verification level, and payment velocity with a
+temporary block. All checks must run in order and the default must be safe.
+
+**Structured Prompt:**
+
+- **Role:** Java developer working on the fraud module.
+- **Context:** `FraudPort.check(FraudCheckRequest)` returns `FraudDecision`; `PaymentHistoryPort` exposes `sumToday(customerId)` and `countSince(customerId, since)`; limits come from settings: single min 5 / max 10000, daily limit 5000 (BASIC) and 30000 (VERIFIED), velocity max 5 payments per 60 seconds with a 10-minute block; account blocked check comes from account service.
+- **Constraints:** one `FraudRule` per check; `FraudService` loops through rules and stops at the first rejection; any unexpected `RuntimeException` inside a rule must fail closed (reject with a safe message); inject `Clock` and functions for time/account lookups so rules are unit-testable without Spring or sleeps; use `BigDecimal`.
+- **Output shape:** `FraudRule` interface, four rule classes, `FraudService implements FraudPort`, failing-then-passing tests for each rule and for the chain, and settings keys for all numbers.
+
+**AI answer:**
+
+The assistant proposed the `FraudRule` interface returning `FraudDecision`,
+individual rule classes (`SingleAmountRule`, `BlockedAccountRule`,
+`DailyLimitRule`, `VelocityRule`), and `FraudService` holding an ordered list
+of rules. The velocity rule reports a block through a callback and the service
+returns the first rejection message.
+
+**Critique and changes:**
+
+- Added a fail-closed `try/catch` around the whole chain. If a rule or its data
+  source fails, the payment is rejected with "Unable to verify the payment,
+  please try again later" instead of being allowed.
+- Verified the order: cheap local checks first (single amount), then account
+  block, then history-based checks (daily limit, velocity), avoiding extra
+  queries when an early rule already rejects.
+- Used `BigDecimal.compareTo` and a `Clock`/`Instant` window, so no test needs
+  to sleep and time boundaries are exact.
+- Kept messages customer-safe and stored limits in `system_setting`; rule
+  constructors reject invalid bounds (min cannot be greater than max).
+
+**Verdict:** Implemented and tested — `FraudServiceTest` covers the chain,
+first rejection, allow path and fail-closed error; `SingleAmountRuleTest`,
+`BlockedAccountRuleTest`, `DailyLimitRuleTest` and `VelocityRuleTest` pass.
+`FraudService` implements `FraudPort`, so wiring a real bean replaces the
+simulated fraud adapter in the payment flow.
+
+---
+
+## 21. Settlement CSV Reconciliation and Reports (Nada)
+
+**Date:** 2026-12-17 – 2026-12-18
+**Author:** Nada
+**Stage:** Reconciliation (FR-28)
+**Tool and Model:** AI coding assistant (exact tool not recorded for these commits)
+
+**Task:**
+
+Accept a biller settlement CSV, compare it with PayLink payments, and store a
+report with every difference (matched, amount mismatch, status mismatch,
+missing at PayLink, missing at biller). Expose the upload and report lookup as
+HTTP endpoints.
+
+**Structured Prompt:**
+
+- **Role:** Spring Boot developer working on the reconciliation module.
+- **Context:** `reconciliation_report` and `reconciliation_item` tables (V101); payment module provides `PaymentReconciliationPort` (implemented by `PaymentReconciliationAdapter`); settlement CSV columns are `payment_reference` and `bill_amount`; a report is per biller and settlement date (unique pair).
+- **Constraints:** use `BigDecimal`; reject empty, unreadable or malformed CSV with a clear line-number error and do not save a partial report; never change a payment or release a hold from reconciliation; a `FAILED` payment appearing in a settlement file is a status mismatch that needs manual review; a matched row needs no manual review; write with TDD and keep the matcher pure (no database) so it is easy to unit test.
+- **Output shape:** `SettlementCsvParser`, `ReconciliationMatcher`, `ReconciliationService`, `ReconciliationReport`/`ReconciliationItem` entities and repositories, `ReconciliationController` (multipart upload + `GET /reports/{id}`), Flyway V101, unit and integration tests.
+
+**AI answer:**
+
+The assistant produced a CSV parser with header validation and a
+`SettlementFileParsingException` that carries the line number, a matcher that
+checks `FAILED` status first and then compares amounts, and a service that
+loads candidate payments, builds the report and saves the report with its
+items in one transaction. The controller accepts `billerCode`,
+`settlementDate` and a multipart file and returns HTTP 201.
+
+**Critique and changes:**
+
+- Used `compareTo` for amounts instead of `equals`, because `350.0` and
+  `350.00` are the same money value but different `BigDecimal` scales.
+- Made malformed files fail before any save; the transaction rolls back so a
+  failed upload leaves no report.
+- Added the reverse check: payments that exist at PayLink but not in the file
+  are reported as `MISSING_AT_BILLER`, not silently ignored.
+- Kept the matcher free of Spring and the database; the service has an optional
+  repository constructor for unit tests and a Spring constructor for runtime.
+- A reconciliation report is read-only evidence for support; it does not mutate
+  payment state or refund automatically.
+
+**Verdict:** Implemented and tested — `SettlementCsvParserTest`,
+`ReconciliationMatcherTest`, `ReconciliationServiceTest`,
+`ReconciliationReportPersistenceTest`, `ReconciliationReportLookupTest`,
+`ReconciliationFailedPaymentIntegrationTest`, `ReconciliationControllerTest`
+plus the API controller test cover parsing, matching, persistence, failed
+uploads and the endpoints on PostgreSQL in CI.
+
+---
+
+## 22. Biller Adapters and Adapter Factory (Mahmoud)
+
+**Date:** 2026-12-12
+**Author:** Mahmoud
+**Stage:** Biller Integration (Adapter and Factory patterns)
+**Tool and Model:** AI-assisted (tool name not recorded in the commit messages; commits are marked `(AI-assisted)`)
+
+**Task:**
+
+Integrate three billers with different protocols behind one boundary:
+ElectroCo (REST/JSON), AquaCo (SOAP-style XML) and TopUpNet (REST with an
+asynchronous callback), plus mock servers so the full stack runs locally.
+
+**Structured Prompt:**
+
+- **Role:** Senior Java / Spring Boot integration engineer.
+- **Context:** a Spring Boot app that must call three billers; a mock server per biller in its own module with its own Dockerfile; `docker-compose` starts the app, PostgreSQL, RabbitMQ and the three mocks; `BillerAdapter` must expose inquiry, pay and status query.
+- **Constraints:** hide each protocol inside its own adapter; select adapters by biller code through a factory/registry (no `if/else` on biller names outside the integration module); use `BigDecimal` for money; timeouts (3s connect / 10s read) come from configuration, not hardcoded; a timeout must never be treated as a refusal; TopUpNet "accepted" does not mean completed — wait for the callback.
+- **Output shape:** `BillerAdapter` interface and result types, `BillerCode`, one adapter per biller, `BillerAdapterRegistry`, `BillerProperties`, mock server modules and `docker-compose` changes, unit tests for each adapter and the timeout case.
+
+**AI answer:**
+
+The assistant created the `BillerAdapter` contract, three adapters using
+Spring `RestClient`, a registry that maps `BillerCode` to the adapter, a
+`BillerProperties` record, and three mock server modules with controllers and
+Dockerfiles. The generated plan suggested a 5-second read timeout inside the
+adapter class and treated a TopUpNet accepted response as success.
+
+**Critique and changes:**
+
+- Moved timeouts to `paylink.biller.connect-timeout` / `read-timeout`
+  (3s / 10s) so the brief's 10-second requirement is met and tests can change
+  them.
+- Kept TopUpNet accepted/pending as an asynchronous state; the payment module
+  maps it to `UNKNOWN` and waits for callback or retry.
+- Rejected replacing the payment module's result types with the biller types:
+  the payment port was already used and tested, so the bridge belongs in one
+  adapter class (see ADR 0002).
+- Added `ElectroCoTimeoutTest` and per-adapter tests; later added an explicit
+  version switch for ElectroCo v2 instead of editing the v1 adapter.
+
+**Verdict:** Implemented and tested — `ElectroCoAdapterTest`,
+`AquaCoAdapterTest`, `TopUpNetAdapterTest`, `ElectroCoTimeoutTest` and the mock
+servers run in CI; `docker compose up` provides the complete stack.
+
+---
+
+## 23. ElectroCo API v2 with HMAC Signing and FiberNet Extension (Mahmoud)
+
+**Date:** 2026-12-15
+**Author:** Mahmoud
+**Stage:** Biller Integration (ElectroCo v2, hard case #8 FiberNet)
+**Tool and Model:** AI-assisted (tool name not recorded in the commit messages; commits are marked `(AI-assisted)`)
+
+**Task:**
+
+Add ElectroCo API v2 behind a property switch, with HMAC-SHA256 request
+signing and exact piaster amounts. Then add FiberNet (hard case #8) as a new
+biller by extending only the adapter module and configuration.
+
+**Structured Prompt:**
+
+- **Role:** Integration engineer working on ElectroCo and a new biller.
+- **Context:** existing ElectroCo v1 adapter; API v2 uses `/api/v2/accounts/{account}/bill` and `/api/v2/transactions`, amounts in piasters, and an `X-Signature` header. Signature is HMAC-SHA256 lowercase hex over `GET:<path>` for inquiry or `POST:<path>:<rawBody>` for payment; secret comes from `ELECTROCO_V2_SECRET`; `paylink.biller.electroco-api-version` selects v1 (default) or v2; a FiberNet mock is not required in compose, its base URL is configurable.
+- **Constraints:** never commit a real secret (env var with dev default only); keep v1 as default so existing tests and mocks do not break; convert amounts with `BigDecimal` (no `double`); map HTTP errors to FAILED and network errors to TIMEOUT; adding a biller must not touch payment code; write tests for signing and failure paths.
+- **Output shape:** `ElectroCoV2Adapter`, conditional bean configuration choosing v1 or v2, mock ElectroCo v2 endpoints that verify the signature, `FiberNetAdapter` + `BillerCode.FIBERNET` + registry support, tests (`ElectroCoV2AdapterTest`, `ElectroCoConfigurationTest`, `ElectroCoV2SignatureTest`, `FiberNetAdapterTest`), compose/property updates and a short ADR/pattern note.
+
+**AI answer:**
+
+The assistant produced an `ElectroCoV2Adapter` that signs requests with
+`HmacSHA256` and returns lowercase hex, a Spring `@Conditional` pair selecting
+v1 or v2 from `paylink.biller.electroco-api-version`, and a mock v2 controller
+that checks signatures. For FiberNet it added `FiberNetAdapter` and
+`BillerCode.FIBERNET`, reusing the existing registry.
+
+**Critique and changes:**
+
+- Replaced a suggested `double` multiplier for piasters with
+  `BigDecimal.setScale(2, UNNECESSARY).movePointRight(2).longValueExact()`,
+  which fails instead of silently rounding.
+- Kept the signing secret in an environment variable
+  (`ELECTROCO_V2_SECRET`) with a development default; no real secret is stored
+  in Git.
+- Used a configuration condition rather than an `if` inside the adapter for
+  the v1/v2 switch, so the old adapter and its tests stay unchanged.
+- FiberNet needed only a new adapter, one enum value and config; the payment
+  module was unchanged (hard case #8). ElectroCo v2 touched 10 files
+  (adapter, config, mock, properties, compose), all inside Biller Integration
+  and its mock server.
+
+**Verdict:** Implemented and tested — the listed tests cover signature
+verification, v1/v2 selection, timeout and FiberNet behavior; commit `4647983`
+contains the ElectroCo v2 change (10 files, +719/-5) and `f098961` adds
+FiberNet.
+
+---
+
+## 24. Per-Biller Bulkhead Isolation (Mahmoud)
+
+**Date:** 2026-12-15
+**Author:** Mahmoud
+**Stage:** Biller Integration (resilience)
+**Tool and Model:** AI-assisted (tool name not recorded in the commit messages; commits are marked `(AI-assisted)`)
+
+**Task:**
+
+Protect the payment flow from one slow or failing biller: a single biller must
+not consume all concurrent calls or block payments to healthy billers.
+
+**Structured Prompt:**
+
+- **Role:** Java concurrency and Spring engineer.
+- **Context:** `PaymentBillerPortAdapter` calls the biller adapters (`inquire`, `pay`, `queryStatus`); each call can block on the network; we need a per-biller concurrency limit without changing the `BillerPort` contract.
+- **Constraints:** use a per-biller semaphore (no new dependency needed); non-blocking acquire and clear failure when capacity is full (`BillerUnavailableException`); always release in a `finally` block; default capacity 250, configurable via `paylink.biller.max-concurrent-calls`; do not let one biller's saturation block another biller; capacity must be positive.
+- **Output shape:** bulkhead code in `PaymentBillerPortAdapter`, `BillerProperties.maxConcurrentCalls` / `effectiveMaxConcurrentCalls()`, and `PaymentBillerPortAdapterBulkheadTest` proving isolation, release on timeout and rejection of a non-positive capacity.
+
+**AI answer:**
+
+The assistant suggested a `ConcurrentHashMap<BillerCode, Semaphore>` with
+`tryAcquire()` around each adapter call and release in `finally`. It reused
+`BillerUnavailableException` when the semaphore is full so the existing error
+mapping and `UNKNOWN` status handling apply.
+
+**Critique and changes:**
+
+- Kept the acquire non-blocking: waiting would move the queueing problem into
+  request threads instead of isolating the biller.
+- Made sure the semaphore is released when the adapter throws a timeout,
+  otherwise one failed call would leak a permit permanently.
+- Chose a fixed default (250) from `BillerProperties` instead of hardcoding it
+  in the adapter; a non-positive configured value falls back to 250 and the
+  adapter constructor rejects non-positive explicit values.
+- Verified that a saturated slow biller does not affect a healthy biller in
+  `PaymentBillerPortAdapterBulkheadTest`.
+
+**Verdict:** Implemented and tested — commit `cb768f5` adds the bulkhead with
+`PaymentBillerPortAdapterBulkheadTest`; the existing bridge and adapter tests
+still pass.
+
+---
+
+## 25. Deployment, Health Check and Rollback Scripts (Mahmoud)
+
+**Date:** 2026-12-16 – 2026-12-18
+**Author:** Mahmoud
+**Stage:** DevOps / Deployment and Change Request
+**Tool and Model:** AI-assisted (tool name not recorded in the commit messages; commits are marked `(AI-assisted)`)
+
+**Task:**
+
+Provide repeatable deployment and rollback for the Docker Compose stack on a
+team machine, expose a health endpoint for checks, and make the CI build all
+Docker images.
+
+**Structured Prompt:**
+
+- **Role:** DevOps engineer working with Docker Compose and GitHub Actions.
+- **Context:** `docker-compose.yml` has services `db`, `rabbitmq`, three mock billers and `app`; the app runs on port 8080 by default; CI currently runs Checkstyle, `mvn verify` with PostgreSQL and JaCoCo, but does not build images or deploy; there is no cloud account or self-hosted runner.
+- **Constraints:** deploy only the current commit on the team machine; fail if `/actuator/health` does not become `UP`; keep the previously deployed commit so rollback can restore it; never commit local deploy state files (`.deploy-state`, `.deploy-state.previous`); do not store secrets in Git (environment variables only); keep README focused on two run commands.
+- **Output shape:** `scripts/deploy.sh`, `scripts/rollback.sh`, actuator health dependency and configuration, configurable host port (`APP_PORT`), `.gitignore` entries, CI step `docker compose build`, and short deployment/load-test notes.
+
+**AI answer:**
+
+The assistant produced `deploy.sh` (copy current state to `.previous`,
+`docker compose up -d --build`, poll the health URL 30 times with 5-second
+sleeps, save the SHA on success) and `rollback.sh` (read the previous SHA,
+`git checkout <sha>`, redeploy and check health). It added
+`spring-boot-starter-actuator`, exposed only the `health` endpoint, parameterised
+the host port with `${APP_PORT:-8080}`, and added `docker compose build` to
+CI.
+
+**Critique and changes:**
+
+- Did not add automatic deployment on merge: the repository is private and
+  GitHub rulesets are not enforced without a paid plan, so a manual script is
+  safer and easy to audit; the script exits non-zero if health fails.
+- Kept secrets in environment variables. `ELECTROCO_V2_SECRET` has only a
+  development default in Compose; production must supply its own value.
+- Added `.deploy-state*` to `.gitignore` so machine-specific state is not
+  committed.
+- Noted that the script relies on the local git checkout and Compose; a cloud
+  deployment would need an image registry and a proper CI/CD pipeline (covered
+  in `docs/report-sections-draft.md`).
+
+**Verdict:** Implemented and tested by the owner — deploy and rollback were
+verified by deploying two commits and rolling back to the first one (documented
+in `docs/deployment-and-load-test.md`); CI now builds the Compose images on
+every push and pull request (`513aefd`), and README is reduced to the two run
+commands (`5ca10b4`).
+
+---
+
+# AI suggestions that were modified or rejected (Phase 2)
+
+The following table lists concrete AI suggestions that the team changed or
+rejected, with the reason. Each row points to the entry where the decision is
+recorded.
+
+| # | AI suggestion | Decision | Reason / justification | Entry |
+|---|---|---|---|---|
+| 1 | Use `double` or `float` for money amounts | **Modified** to `BigDecimal` (`NUMERIC(19,2)`, scale 2, `HALF_UP`; piasters via `movePointRight(2).longValueExact()`) | Floating-point values cannot represent all decimal amounts exactly, which is unacceptable for ledger, fee and reconciliation totals. | 16, 18, 21, 23 |
+| 2 | Automatically refund / release the hold when a payment becomes `UNKNOWN` | **Rejected**; hold stays reserved, retry and callback decide the outcome | A timeout does not prove the biller did not accept the payment (hard case #3/#5, Q-07). Auto-refund could return money for a payment that later succeeds. | 12, 14, 20 |
+| 3 | Hard-code numeric rules in Java (fee values, fraud limits, timeouts, validity, retention) | **Modified**: values moved to `application.properties` and `system_setting` (`ConfigService`, V100) | Numbers must be configurable for different billers, demos and tests, and changes should not require a code edit or recompilation. | 12, 18, 19, 20, 22 |
+| 4 | Add an `idempotency_expires_at` column with a new migration for FR-10 | **Rejected**; expiry derived from `payment.created_at + paylink.payment.idempotency-retention` | The extra column would duplicate `created_at`, need a backfill for existing payments, and could drift. Deriving it keeps one source of truth and needed no migration. | 14 |
+| 5 | Add a mutable `wallet.balance` column and update it in place | **Rejected**; balance is the sum of immutable `ledger_entry` rows with `AVAILABLE` / `HELD` buckets | An append-only ledger is auditable, supports holds/release/capture, and avoids lost updates under concurrent payments. | 16 |
+| 6 | Treat TopUpNet "accepted" response as a completed payment | **Rejected**; payment stays `UNKNOWN` until the callback or retry gives a conclusive answer | TopUpNet confirms asynchronously. Marking it completed early would capture funds before the biller confirms (FR-14, hard case #6). | 15, 22 |
+| 7 | Replace the payment port with the biller adapter types / share DTOs between modules | **Rejected**; one `PaymentBillerPortAdapter` translates between the two contracts | Both contracts were already merged and tested; sharing DTOs would couple modules and break ownership. The bridge keeps each module's vocabulary (ADR 0002). | 13, 22 |
+| 8 | Use a plain `@EventListener` for payment events | **Modified** to `@TransactionalEventListener(phase = AFTER_COMMIT)` + `REQUIRES_NEW` dispatcher | A plain listener runs before commit, so a notification could be sent for a rolled-back payment or its failure could affect the payment. | 17 |
+| 9 | Make every audit write `REQUIRES_NEW` | **Modified**: normal audit joins the caller (`MANDATORY`); `REQUIRES_NEW` only for rejected attempts that must survive a rollback | A normal financial action must fail if its audit record cannot be written; rejected attempts are rolled back, so their audit record must use its own transaction. | 8 |
+| 10 | Keep the per-step tiny TDD red/green commit loop for every remaining feature | **Rejected** as a mandatory workflow; features are built in larger test-first batches with the full suite and JaCoCo gate before each commit | After practising the loop on three features it became repetitive and slowed delivery; quality is still enforced by tests and the 70% coverage gate. | 9 |

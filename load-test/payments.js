@@ -2,7 +2,7 @@ import http from 'k6/http';
 import { check, fail } from 'k6';
 import { uuidv4 } from 'https://jslib.k6.io/k6-utils/1.4.0/index.js';
 
-const BASE = __ENV.BASE_URL || 'http://localhost:8090';
+const BASE = __ENV.BASE_URL || 'http://localhost:8080';
 const BILLER = __ENV.BILLER_CODE || 'ELECTRO';
 const SERVICE = __ENV.SERVICE_CODE || 'ELECTRICITY';
 const CUSTOMERS = parseInt(__ENV.CUSTOMERS || '50');
@@ -10,11 +10,13 @@ const RATE = parseInt(__ENV.RATE || '20');
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 export const options = {
+  setupTimeout: '10m',
   scenarios: {
     payments: {
       executor: 'constant-arrival-rate',
       rate: RATE, timeUnit: '1s', duration: '1m',
-      preAllocatedVUs: 50, maxVUs: 100,
+      preAllocatedVUs: Math.max(50, Math.ceil(RATE * 1.5)),
+      maxVUs: Math.max(100, Math.ceil(RATE * 1.5)),
     },
   },
   thresholds: {
@@ -56,6 +58,6 @@ export default function (data) {
   }), { headers: { ...JSON_HEADERS, 'Idempotency-Key': uuidv4() } });
   check(payment, {
     'payment 2xx': (r) => r.status >= 200 && r.status < 300,
-    'payment completed': (r) => r.json('status') === 'COMPLETED',
+    'payment completed': (r) => r.json('state') === 'COMPLETED',
   });
 }
