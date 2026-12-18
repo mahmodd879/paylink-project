@@ -1,4 +1,4 @@
-# ADR 0001: Publish after-commit domain events instead of calling Notifications directly
+﻿# ADR 0001: Publish after-commit domain events instead of calling Notifications directly
 
 - **Status:** Accepted
 - **Date:** 2026-12-13
